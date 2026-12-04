@@ -259,13 +259,79 @@ oddities:
   `WM_INPUT`, is ahead of every one of them, so invariant 17 can be kept at the device as on Skyrim.
 - *Papyrus `OnKeyDown`?* F4SE's handlers inside the two handler lists, fed by the same queue.
 
-**Still open (spike 0.3b):** does skipping `BSPCKeyboardDevice::Poll`, or dropping keyboard `WM_INPUT` before the
-game's procedure, stop every keyboard event with no stuck key, replay or side effect when it ends? Also: the threads
-Poll runs on in game, the pad's Poll with a controller attached, and the main menu's doubled presses.
+### 0.3b Keyboard mute test
+
+**Spike `0.3-input` v0.3.1.** Same probe, plus F7 (seen in the window procedure) cycles a mute:
+- **OFF**.
+- **SKIP-POLL:** `BSPCKeyboardDevice::Poll` returns without calling the game's.
+- **DROP-WM_INPUT:** a keyboard `WM_INPUT` goes to `DefWindowProcW` instead of the game's procedure, which frees
+  the raw input; the game never reads it.
+
+Any keyboard event that reaches a receiver while muted is logged as `LEAK`. The probe also logs every thread each
+hook runs on, which keys `GetAsyncKeyState` is asked for, and each event's address and `timeCode`.
+
+**Run (2026-12-03, same setup, no controller).** The run used the play script in the session:
+- Mute modes in game, including a key held across a mode change, twice.
+- Quit to the main menu and press Down there.
+
+The player kept walking after the first held-W test, not after the second.
+
+**SKIP-POLL is the mute point.**
+- While it held, **no keyboard `ButtonEvent` reached any receiver**: W, Space, Tab and Escape did nothing. Mouse
+  look and clicks kept working.
+- The keyboard's state keeps updating from `WM_INPUT` while Poll is skipped. On the first Poll after the mute, the
+  device emits only the **net change**:
+  - a key pressed and released inside the mute produces nothing (W, Space and Tab at 21:23:26: no late events);
+  - a key held down across the mute's start gets its **release** at the end. In the second test W's `UP` arrived
+    as Poll resumed, and the player stopped;
+  - a key still down when the mute ends gets its **press** then. The F7 that ended a mute arrived as
+    `Unmapped` DOWN, and in the first test W, pressed during the mute, arrived as `Forward` DOWN.
+- So a page's closing key still held at exit reaches the game as a press. Magelight already handles this pattern on
+  VR (`EndControlsHold`): Phase 6 keeps the Poll skip until every key pressed during UI mode is up.
+
+**DROP-WM_INPUT is rejected: it loses releases.** In the first test, W was pressed during SKIP-POLL, and the switch
+to DROP-WM_INPUT resumed Poll, which emitted W's press. W's release was then dropped, so the game kept W down and the
+player walked for 43 s, until W was pressed again (`UP held 42.95` at 21:22:12). Any key held across the start of
+such a mute sticks the same way.
+
+**Characters are not from Poll.** `CharacterEvent`s leaked under both mutes (`'w'`, `' '`, Tab, Escape; W's auto-repeat
+gave one per repeat). The executable imports no `ToUnicode` / `ToAscii` / `ToUnicodeEx`, so they come from
+`WM_CHAR` in the game's window procedure. Nothing reacted to them in the HUD, but a game text field would. The mute
+therefore also keeps `WM_CHAR` (and `WM_SYSCHAR`) from the game's procedure while a page has the keyboard. Magelight
+consumes them there anyway. This is expected, not run: Phase 6 confirms it with the LEAK check.
+
+**The main menu's doubled presses are one event seen twice.** Both downs carry the same event address and `timeCode`
+(e.g. `ev …FC68 time 146`). The receivers ran twice on one queue between two Polls, and the up did not double because
+the next round came after a Poll. In game no event was seen twice. A router that acts on presses (the gamepad router,
+hotkeys) must not act twice on one event: key it on the event pointer and `timeCode`, or run it from the Poll side.
+
+**Threads.**
+- The loading thread runs Poll and the receivers during the boot loading screen.
+- The main thread runs them at the main menu and in menus.
+- In plain gameplay, `MenuControls` and `UI` ran on **six** different worker threads, and `PlayerControls` and
+  `PlayerCamera` on the loading thread too.
+- Device Poll stayed on the loading and main threads in this run. The probe logs only a hook's new threads, and
+  Poll logged none in game, so in game Poll may run apart from the receivers.
+
+Either way, the mute is a flag read from any thread, and the router must be thread-agnostic.
+
+**`GetAsyncKeyState`, the game's own polled keys.**
+- At startup, the loading thread asks for LButton, W, S, A, D and Q once.
+- The main thread asks for Tab every frame, and Alt from the first Alt press: Alt+Tab handling.
+
+A page's Tab could look like half of an Alt+Tab to the game; Phase 6 checks that this has no effect.
+
+**Gamepad:** no controller was connected, and `BSPCGamepadDevice::Poll` was never called. The pad remains open for
+Phase 6 (GamepadSink's place is `MenuControls::PerformInputProcessing` either way).
 
 **What this means for Magelight:**
-- Invariant 17's mute ports. Typing keeps riding `WM_KEYDOWN` / `WM_CHAR` on the window procedure, which the game
-  leaves to Windows' legacy path. The mute point is 0.3b's choice.
+- Invariant 17's mute ports, with this shape for Phase 6:
+  - skip `BSPCKeyboardDevice::Poll` (vtable id 553595, slot 1) while a page has the keyboard;
+  - keep `WM_CHAR` / `WM_SYSCHAR` from the game's window procedure;
+  - end the skip only once the keys pressed during it are up.
+
+  Typing keeps riding `WM_KEYDOWN` / `WM_CHAR` on the window procedure, which the game leaves to Windows' legacy
+  path.
 - Key codes are virtual-key codes. Every place Magelight converts DirectInput scan codes (hotkeys, `toggleKey`, the
   manifest's key names, the polled-keys rule) needs an FO4 table in the game seam.
 - The mouse arrives as window messages too (unlike Skyrim's DirectInput mouse), which offers Phase 6 a second way

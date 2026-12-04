@@ -206,26 +206,39 @@ namespace
 	struct Counter
 	{
 		const char*                name;
-		std::atomic<std::uint32_t> thread{ 0 };   // first thread seen
-		std::atomic<std::uint32_t> other{ 0 };    // a second thread, if any
+		std::atomic<std::uint32_t> threads[16]{};  // every thread seen (0.3b: all of them, not two)
 		std::atomic<std::uint64_t> calls{ 0 };
 		std::uint64_t              reported{ 0 };
 	};
 
+	void DescribeMenus(char* a_out, std::size_t a_size) noexcept;
+
 	void Count(Counter& c) noexcept
 	{
 		const DWORD tid = GetCurrentThreadId();
-		std::uint32_t expected = 0;
-		if (c.thread.compare_exchange_strong(expected, tid)) {
-			Log("FIRST %s on thread %lu%s", c.name, tid, MainTag(tid));
-		} else if (expected != tid) {
-			std::uint32_t none = 0;
-			if (c.other.compare_exchange_strong(none, tid)) {
-				Log("%s ALSO on thread %lu%s (first was %u)", c.name, tid, MainTag(tid), expected);
+		for (int i = 0; i < 16; ++i) {
+			std::uint32_t seen = c.threads[i].load(std::memory_order_relaxed);
+			if (seen == tid) {
+				break;
+			}
+			if (seen == 0 && c.threads[i].compare_exchange_strong(seen, tid)) {
+				char menus[256];
+				DescribeMenus(menus, sizeof(menus));
+				Log("%s %s on thread %lu%s %s", c.name, i == 0 ? "FIRST" : "NEW THREAD", tid, MainTag(tid), menus);
+				break;
+			}
+			if (seen == tid) {
+				break;
 			}
 		}
 		c.calls.fetch_add(1, std::memory_order_relaxed);
 	}
+
+	// 0.3b mute test: F7 cycles 0 off -> 1 skip BSPCKeyboardDevice::Poll -> 2 drop keyboard WM_INPUT
+	// before the game's window procedure -> 0. A keyboard event reaching a receiver while muted is a LEAK.
+	std::atomic<int> g_mute{ 0 };
+	const char*      kMuteNames[3] = { "OFF", "SKIP-POLL", "DROP-WM_INPUT" };
+	std::atomic<std::uint64_t> g_droppedRaw{ 0 };
 
 	// ---- user32 import hooks ------------------------------------------------------------
 
@@ -279,6 +292,13 @@ namespace
 	SHORT WINAPI H_GetAsyncKeyState(int a_vk)
 	{
 		Count(g_asyncKey);
+		static std::atomic<std::uint32_t> seenKeys[8]{};  // 256-bit set of the keys asked for
+		if (a_vk >= 0 && a_vk < 256) {
+			const std::uint32_t bit = 1u << (a_vk & 31);
+			if (!(seenKeys[a_vk >> 5].fetch_or(bit) & bit)) {
+				Log("GetAsyncKeyState asks for vk 0x%02X (thread %lu%s)", a_vk, GetCurrentThreadId(), MainTag(GetCurrentThreadId()));
+			}
+		}
 		return o_GetAsyncKeyState(a_vk);
 	}
 	BOOL WINAPI H_ClipCursor(const RECT* a_rect)
@@ -343,6 +363,23 @@ namespace
 
 	LRESULT CALLBACK H_WndProc(HWND a_hwnd, UINT a_msg, WPARAM a_wp, LPARAM a_lp)
 	{
+		if (a_msg == WM_KEYDOWN && a_wp == VK_F7 && !(a_lp & (1 << 30))) {
+			const int next = (g_mute.load() + 1) % 3;
+			g_mute.store(next);
+			char menus[256];
+			DescribeMenus(menus, sizeof(menus));
+			Log("==== MUTE %s (dropped keyboard WM_INPUT so far %llu) %s", kMuteNames[next],
+				static_cast<unsigned long long>(g_droppedRaw.load()), menus);
+		}
+		if (a_msg == WM_INPUT && g_mute.load() == 2) {
+			RAWINPUTHEADER hdr{};
+			UINT size = sizeof(hdr);
+			if (GetRawInputData(reinterpret_cast<HRAWINPUT>(a_lp), RID_HEADER, &hdr, &size, sizeof(RAWINPUTHEADER)) != static_cast<UINT>(-1) &&
+				hdr.dwType == RIM_TYPEKEYBOARD) {
+				g_droppedRaw.fetch_add(1);
+				return DefWindowProcW(a_hwnd, a_msg, a_wp, a_lp);  // frees the raw input; the game never reads it
+			}
+		}
 		for (auto& m : g_msgs) {
 			if (m.msg == a_msg) {
 				if (m.n.fetch_add(1, std::memory_order_relaxed) == 0) {
@@ -373,7 +410,14 @@ namespace
 	Counter g_pollVirtual{ "BSPCVirtualKeyboardDevice::Poll" };
 	Poll_t  o_pollKeyboard = nullptr, o_pollMouse = nullptr, o_pollGamepad = nullptr, o_pollVirtual = nullptr;
 
-	void H_PollKeyboard(void* a_this, float a_dt) { Count(g_pollKeyboard); o_pollKeyboard(a_this, a_dt); }
+	void H_PollKeyboard(void* a_this, float a_dt)
+	{
+		Count(g_pollKeyboard);
+		if (g_mute.load(std::memory_order_relaxed) == 1) {
+			return;
+		}
+		o_pollKeyboard(a_this, a_dt);
+	}
 	void H_PollMouse(void* a_this, float a_dt) { Count(g_pollMouse); o_pollMouse(a_this, a_dt); }
 	void H_PollGamepad(void* a_this, float a_dt) { Count(g_pollGamepad); o_pollGamepad(a_this, a_dt); }
 	void H_PollVirtual(void* a_this, float a_dt) { Count(g_pollVirtual); o_pollVirtual(a_this, a_dt); }
@@ -424,8 +468,12 @@ namespace
 						char user[64], menus[256];
 						FixedString(ev + 0x28, user, sizeof(user));
 						DescribeMenus(menus, sizeof(menus));
-						Log("  event BUTTON %s device %u idCode 0x%X userEvent '%s' held %.2f thread %lu%s %s", down ? "DOWN" : "UP  ",
-							device, id, user, held, GetCurrentThreadId(), MainTag(GetCurrentThreadId()), menus);
+						std::uint32_t timeCode = 0;
+						ReadU32(ev + 0x20, &timeCode);
+						const bool leak = device == 0 && g_mute.load() != 0;
+						Log("  %sevent BUTTON %s device %u idCode 0x%X userEvent '%s' held %.2f ev %p time %u thread %lu%s %s",
+							leak ? "LEAK " : "", down ? "DOWN" : "UP  ", device, id, user, held, reinterpret_cast<void*>(ev), timeCode,
+							GetCurrentThreadId(), MainTag(GetCurrentThreadId()), menus);
 					}
 					break;
 				}
@@ -439,7 +487,8 @@ namespace
 					ReadU32(ev + 0x28, &ch);
 					char menus[256];
 					DescribeMenus(menus, sizeof(menus));
-					Log("  event CHAR device %u charCode 0x%X '%c' %s", device, ch, (ch >= 0x20 && ch < 0x7F) ? static_cast<char>(ch) : '?', menus);
+					Log("  %sevent CHAR device %u charCode 0x%X '%c' %s", device == 0 && g_mute.load() != 0 ? "LEAK " : "", device, ch,
+						(ch >= 0x20 && ch < 0x7F) ? static_cast<char>(ch) : '?', menus);
 					break;
 				}
 			case 4:  // kThumbstick

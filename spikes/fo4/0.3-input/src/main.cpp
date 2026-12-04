@@ -67,7 +67,7 @@ namespace
 
 F4SE_EXPORT constinit auto F4SEPlugin_Version = []() noexcept {
 	F4SE::PluginVersionData data{};
-	data.PluginVersion({ 0, 3, 0, 0 });
+	data.PluginVersion({ 0, 3, 1, 0 });
 	data.PluginName("MgSpike03");
 	data.AuthorName("Magelight FO4 port");
 	data.UsesAddressLibrary(true);
@@ -82,7 +82,7 @@ F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* a_f4se)
 {
 	F4SE::Init(a_f4se);
 	const auto& module = REL::Module::get();
-	logger::info("MgSpike03 loaded: Phase 0.3 input probe. game {} F4SE {} IsAE={} main thread {}",
+	logger::info("MgSpike03 loaded: Phase 0.3b input probe (F7 cycles the keyboard mute). game {} F4SE {} IsAE={} main thread {}",
 		module.version().string(), a_f4se->F4SEVersion().string(), REL::Module::IsAE(), mg::ThreadId());
 
 	mg::InputProbeConfig cfg{};
