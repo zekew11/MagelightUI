@@ -1,0 +1,9 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
+  "name": "mg-spike-03",
+  "version-string": "0.1.0",
+  "description": "Magelight Fallout 4 port, Phase 0.2 spike: input pipeline probe",
+  "dependencies": [
+    "commonlibf4"
+  ]
+}

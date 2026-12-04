@@ -149,7 +149,128 @@ by these menus (check in 0.4).
 
 ## 0.3 Input pipeline map
 
-_Not started._
+**Static findings (AE 1.11.240).**
+- **No DirectInput.** The executable imports neither `dinput8.dll` nor `DirectInput8Create`. Keyboard and mouse
+  come through Raw Input (`RegisterRawInputDevices`, `GetRawInputData`), the pad through `XINPUT1_3.dll`. It also
+  imports `GetAsyncKeyState`, `ClipCursor` / `GetClipCursor`, `SetCursorPos`, `GetCursorPos`, `ShowCursor` and
+  `MapVirtualKeyA`.
+- **Device classes and vtables** (found by scanning the executable's RTTI: TypeDescriptor, then the
+  CompleteObjectLocator, then the vtable after it; the RVAs mapped through `version-1-11-240-0.bin`. The scanner is a
+  throwaway script, not committed):
+
+  | Class | Vtable RVA | AE id |
+  |---|---|---|
+  | `BSInputDevice` (base) | `0x267E730` | 95476 |
+  | `BSPCKeyboardDevice` | `0x267E800` | 553595 |
+  | `BSPCMouseDevice` | `0x267E838` | 506722 |
+  | `BSPCGamepadDevice` | `0x267F0B8` | 1194768 |
+  | `BSPCVirtualKeyboardDevice` | `0x267EF50` | 1474760 |
+  | `UI` (receiver at +0x00) | `0x271DAF8` | 329855 |
+  | `MenuControls` (receiver at +0x00) | `0x25B1CA8` | 897854 |
+  | `PlayerControls` (receiver at +0x00) | `0x2571A30` | 1410640 |
+  | `PlayerCamera`'s `BSInputEventReceiver` subobject (+0x38) | `0x25AA700` | 1571826 |
+  | `CursorMenu` / `MenuCursor` (for 0.4) | `0x25ACB60` / `0x2728B28` | 245579 / 4828645 |
+
+  `BSInputDevice`'s slots 0–2 are `_purecall`, which matches alandtse's layout (Initialize 0, **Poll(float) 1**,
+  Shutdown 2). Skyrim's Poll is slot 2, so the slot index does not carry over. `PlayerCamera`'s receiver is a
+  secondary base: hook its subobject vtable, not the primary.
+- **The pipeline is receiver-based, not event-source-based.** Each frame the device manager polls the devices into
+  one `InputEvent` queue and hands its head to each `BSInputEventReceiver::PerformInputProcessing` (vtable slot 0).
+  `MenuControls` and `PlayerControls` then walk their `BSInputEventUser` handler arrays. There is no
+  `BSTEventSource<InputEvent*>` on the device manager, so Skyrim's way of prepending a sink there has no equivalent.
+- **F4SE's `OnKeyDown` / `OnControlDown`** (read from ianpatt/f4se, for facts only) come from two
+  `BSInputEventUser`s it inserts when the game builds the handler lists. One is **first** in `PlayerControls`' list
+  and acts only while no pause-game menu is open. The other is **last** in `MenuControls`' list and acts only while
+  one is. Both see the same `ButtonEvent` queue as every other handler, so a mute at the device keeps keys from
+  Papyrus too.
+
+**Spike `0.3-input` (`MgSpike03`).** The spike only observes, changing nothing in the game:
+- It hooks the user32 imports above in the executable's IAT.
+- It patches Poll (slot 1) on the four PC device vtables, and PerformInputProcessing (slot 0) on the four receivers.
+- It subclasses the game window's procedure.
+- It logs each device's and receiver's threads and the order the receivers are called in.
+- It decodes every button and character event with its user-event name and the menu stack.
+- Every 5 s it writes counts per item.
+
+**Run (2026-12-03, same setup as 0.2, no controller).** The run covered the main menu, loading a save, walking and
+attacking, the Pip-Boy, the pause menu, the console with typing, Alt-Tab, then quit. No faults. The hooks resolved,
+installed, and called through cleanly.
+
+**Raw Input registration.** One call, on the main thread, about 2 s after plugin load: keyboard (page 1, usage 6) and
+mouse (page 1, usage 2), **flags 0**, targeting the game window. With no `RIDEV_NOLEGACY`, Windows still sends the
+legacy messages: `WM_KEYDOWN` / `WM_KEYUP` / `WM_CHAR` for every key, and `WM_MOUSEMOVE` / `WM_LBUTTONDOWN` /
+`WM_RBUTTONDOWN`. All of them, and `WM_INPUT`, arrive on the main thread in the window procedure. Each key press
+gave one `WM_INPUT` per edge, each read by the game's `GetRawInputData` in the procedure. The keyboard device's
+state therefore comes from `WM_INPUT`, buffered by the window procedure and turned into events by Poll.
+
+**Threads.**
+
+| State | Device Poll and receivers run on |
+|---|---|
+| boot loading screen | the loading thread |
+| main menu; any menu in game (Pip-Boy, pause, console) | **main** |
+| in game with only `HUDMenu > ButtonBarMenu` | **job threads**, a different one from frame to frame (five seen) |
+
+This is the same rule as Skyrim's (invariant 17: the dispatch runs wherever the engine's input job lands). Everything
+on the input path must be thread-agnostic. It also means a page in UI mode, which opens a cursor menu, will in
+practice see input dispatched on main, but the code cannot rely on that.
+
+**Order.** In every steady frame: `MenuControls > UI > PlayerControls > PlayerCamera`. `PlayerCamera` only runs in
+game, and `PlayerControls` only once a world exists (it also runs at the main menu after the first load). Around a
+menu opening, a round sometimes logged as `PlayerControls > MenuControls > UI`. The heuristic splits rounds on the
+first repeated receiver, so this is probably a split round, not a second order: treat it as unverified. Poll ran
+once per frame per device (150 / 5 s, matching the 0.2 frame rate).
+
+**Events.** Keyboard is device 0, mouse device 1. A `ButtonEvent`'s `idCode` is the Windows virtual-key code
+(`0x41` A, `0x0D` Enter, `0xC0` backtick), not a DirectInput scan code as on Skyrim. Its `strUserEvent` names the
+control in the current context: `Forward`, `Jump`, `PrimaryAttack` in game; `Up`, `Accept`, `Click`, `Cancel` in menus;
+`Unmapped` for a letter typed into the console. Every key press also produced a `CharacterEvent` in the same queue,
+in game too, so a page's typed text would reach the game twice over (button and character) without a mute. Two
+oddities:
+- At the main menu each key press logged **two** down events about 32 ms apart, both with `heldDownSecs` 0, and one
+  up. Not seen in game or other menus. Unexplained; recheck in 0.3b.
+- Tab closed the Pip-Boy as `Cancel`, and Escape opened the pause menu as `Pause`. These are the controls a page's
+  Escape must never reach.
+
+**Cursor and keys the game reads itself.**
+- `ClipCursor` is called **twice per frame** on the main thread whenever the game owns the mouse: first a centred
+  rectangle (`860,360,2580,1080`), then the whole virtual desktop (`0,-61,5696,1443`, two monitors). This would
+  undo Magelight's `ConfineCursor` (invariant 6) within a frame: Phase 6 must stop it while a page holds the mouse,
+  probably at this import.
+- `ShowCursor(FALSE)` once, at the main menu's first frame.
+- `GetAsyncKeyState` is called **once per frame** by Poll's thread, and about 2400 times a second while the game is
+  in the background. Invariant 17's polled-keys block covers foreign plugins only, so the game's own reads are not
+  in its way. What the per-frame read checks is not known yet.
+- On Alt-Tab: `WM_SYSKEYDOWN` (Alt), `WM_ACTIVATEAPP 0`, `WM_KILLFOCUS`, then `WM_ACTIVATEAPP 1` and `WM_SETFOCUS`
+  on return. `WM_IME_SETCONTEXT` (lParam `0xC000000F`, all `ISC_SHOW*` bits) and `WM_IME_NOTIFY` arrive with each
+  focus gain: the hook point for invariant 26 exists.
+- No `BSPCGamepadDevice::Poll` call at all, with no controller connected. Whether it polls once one is attached is
+  open.
+
+**Answers to the plan's questions:**
+- *Event source or receiver to hook?* Receivers, at `PerformInputProcessing` (slot 0), or the handler lists inside
+  `MenuControls` / `PlayerControls`. There is no event source.
+- *A sink ahead of MenuControls and PlayerControls?* Yes: `MenuControls` is the first receiver. A hook on its
+  `PerformInputProcessing` sees each frame's whole queue before any game handler, before F4SE's handlers, and
+  before the camera. This is the place for the gamepad router (GamepadSink's role).
+- *Keyboard device class and Poll?* `BSPCKeyboardDevice`, vtable id 553595, Poll at slot 1.
+- *Other mods' dispatcher hooks?* With no event source, a mod either inserts a `BSInputEventUser` into a handler
+  list (F4SE) or hooks a receiver. Either sits after Poll. A mute at the device's Poll, or before the game reads
+  `WM_INPUT`, is ahead of every one of them, so invariant 17 can be kept at the device as on Skyrim.
+- *Papyrus `OnKeyDown`?* F4SE's handlers inside the two handler lists, fed by the same queue.
+
+**Still open (spike 0.3b):** does skipping `BSPCKeyboardDevice::Poll`, or dropping keyboard `WM_INPUT` before the
+game's procedure, stop every keyboard event with no stuck key, replay or side effect when it ends? Also: the threads
+Poll runs on in game, the pad's Poll with a controller attached, and the main menu's doubled presses.
+
+**What this means for Magelight:**
+- Invariant 17's mute ports. Typing keeps riding `WM_KEYDOWN` / `WM_CHAR` on the window procedure, which the game
+  leaves to Windows' legacy path. The mute point is 0.3b's choice.
+- Key codes are virtual-key codes. Every place Magelight converts DirectInput scan codes (hotkeys, `toggleKey`, the
+  manifest's key names, the polled-keys rule) needs an FO4 table in the game seam.
+- The mouse arrives as window messages too (unlike Skyrim's DirectInput mouse), which offers Phase 6 a second way
+  to route it. The cursor still has to follow the game's `MenuCursor` (0.4).
+- The game clips the cursor every frame, which Phase 6 must handle.
 
 ## 0.4 Menus and cursor
 
