@@ -45,16 +45,48 @@ F4SE message resolves candidate ids with `try_id2offset` and checks the objects 
 
 Every read is SEH-guarded, so a wrong candidate logs `INVALID` or `unreadable` rather than crashing.
 
-**In-game result:** _pending the first run._
+**In-game result (2026-12-03, run 1: main menu, load a save, quit to desktop).** Passed.
+
+- **Load.** F4SE 0.7.9 logged `plugin MgSpike01.dll (00000001 MgSpike01 00010000) loaded correctly`: AE's F4SE
+  reads `F4SEPlugin_Version` and accepts `UsesAddressLibrary` + `IsLayoutDependent` with `CompatibleVersions`
+  1.11.240 / 221 / 191 (plan 2.2 item 3: **confirmed**). The plugin reported `game 1.11.240.0`, `IsNG=true
+  IsAE=true`, and mapped `version-1-11-240-0.bin` through MO2's virtual `Data`.
+- **Patch 0001 is needed.** The NG singleton ids alandtse carries are **absent** from the AE bin: `UI` 2689028,
+  `UIMessageQueue` 2689091. Without the exact match they would have resolved silently to the next id's address.
+  The two made-up ids were refused too.
+- **Ids confirmed on AE 1.11.240** (each checked against the object it names):
+
+  | Address | AE id | Source | Check |
+  |---|---|---|---|
+  | `BSGraphics::RendererData` singleton | 2704429 | powerof3/CommonLibF4 (MIT), verified here | device `QueryInterface(ID3D11Device)` OK; window-0 swapchain `QueryInterface(IDXGISwapChain)` OK; its `GetDevice` is that device; its output window is the `hwnd` field; the window is this process's; 3440×1440. Null fields at plugin load, kPostLoad and kPostPostLoad; valid from kGameDataReady on. |
+  | `UI` singleton | 4796314 | powerof3/CommonLibF4 (MIT), verified here | RTTI `.?AVUI@@` from F4SEPlugin_Load on |
+  | `UIMessageQueue` singleton | 4796377 | powerof3/CommonLibF4 (MIT) | **unverified**: it resolves to a non-null pointer, but the class is not polymorphic (`BSTSingletonSDM`, no vtable), so the RTTI check cannot apply. Check it by use in 0.4 (queue a message to a registered menu). |
+
+- **Layout confirmed on AE:** alandtse's `RendererData` offsets, device at `+0x48`, `renderWindow[0]` at
+  `+0x58` with `hwnd` at `+0x00` and `swapChain` at `+0x18`.
+- **Timing:** the renderer's device and swapchain exist by kGameDataReady, not at plugin load or kPostLoad. The
+  Present hook (Phase 2) has to be installed from kGameDataReady or later, or by polling.
 
 Still open for 0.1:
-- Does AE's F4SE read `F4SEPlugin_Version`, and does it accept `UsesAddressLibrary` + `IsLayoutDependent` with
-  `CompatibleVersions` 1.11.240 / 221 / 191? (`PortingPlan.md` 2.2 item 3.)
+- Whether `F4SEPlugin_Query` is called at all on AE (harmless either way; Magelight can drop it if not).
 - Contact with alandtse about AE plans and upstreaming (the user is reaching out).
 
 ## 0.2 Thread model probe
 
-_Not started._
+**Early observation from the 0.1 run** (F4SE message threads; not the Present probe yet). F4SE's loader logged
+`main thread id = 13052`.
+
+| F4SE message | Thread |
+|---|---|
+| plugin load, kPostLoad, kPostPostLoad | 13052 (main) |
+| kGameDataReady, kGameLoaded | 20124 |
+| kPreLoadGame, kPostLoadGame | 12168 |
+| kPreSaveGame, kPostSaveGame, kDeleteGame (the exit save) | 13052 (main) |
+
+Unlike SKSE on Skyrim, **F4SE delivers the data-ready and load-game messages off the main thread.** Magelight's
+world-ready rule (`s_worldReady` set at kPostLoadGame / kNewGame, invariant 1) and anything else its message
+handler does must not assume the main thread there: set an atomic flag and let the main thread act on it. The 0.2
+spike confirms this, adds kNewGame, and probes Present's threads.
 
 ## 0.3 Input pipeline map
 
