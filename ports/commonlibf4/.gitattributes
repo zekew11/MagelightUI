@@ -1,0 +1,2 @@
+# The patches must stay byte-exact for vcpkg_from_github PATCHES.
+*.patch -text

@@ -1,0 +1,56 @@
+diff --git a/CommonLibF4/include/F4SE/Version.h b/CommonLibF4/include/F4SE/Version.h
+index 1555850c..e32a1334 100644
+--- a/CommonLibF4/include/F4SE/Version.h
++++ b/CommonLibF4/include/F4SE/Version.h
+@@ -54,9 +54,16 @@ namespace F4SE
+ 	inline constexpr REL::Version RUNTIME_1_10_163{ 1, 10, 163, 0 };
+ 	inline constexpr REL::Version RUNTIME_1_10_980{ 1, 10, 980, 0 };
+ 	inline constexpr REL::Version RUNTIME_1_10_984{ 1, 10, 984, 0 };
++	// MG: Anniversary Edition
++	inline constexpr REL::Version RUNTIME_1_11_137{ 1, 11, 137, 0 };
++	inline constexpr REL::Version RUNTIME_1_11_159{ 1, 11, 159, 0 };
++	inline constexpr REL::Version RUNTIME_1_11_169{ 1, 11, 169, 0 };
++	inline constexpr REL::Version RUNTIME_1_11_191{ 1, 11, 191, 0 };
++	inline constexpr REL::Version RUNTIME_1_11_221{ 1, 11, 221, 0 };
++	inline constexpr REL::Version RUNTIME_1_11_240{ 1, 11, 240, 0 };
+ 
+ 	inline constexpr REL::Version RUNTIME_VR_1_2_72{ 1, 2, 72, 0 };
+ 
+-	inline constexpr auto RUNTIME_LATEST = RUNTIME_1_10_984;
++	inline constexpr auto RUNTIME_LATEST = RUNTIME_1_11_240;  // MG: was RUNTIME_1_10_984
+ 	inline constexpr auto RUNTIME_LATEST_VR = RUNTIME_VR_1_2_72;
+ }
+diff --git a/CommonLibF4/include/REL/Module.h b/CommonLibF4/include/REL/Module.h
+index 68cb0d3c..b83b857b 100644
+--- a/CommonLibF4/include/REL/Module.h
++++ b/CommonLibF4/include/REL/Module.h
+@@ -80,6 +80,15 @@ namespace REL
+ 			return GetRuntime() == Runtime::NG;
+ 		}
+ 
++		/**
++		 * MG: Returns whether the current FALLOUT runtime is an Anniversary Edition release (1.11.x).
++		 * It is also IsNG(): AE uses the NG id space wherever an address did not move.
++		 */
++		[[nodiscard]] static bool IsAE() noexcept
++		{
++			return !IsVR() && get().version()[1] >= 11;
++		}
++
+ 		/**
+          * Returns whether the current FALLOUT runtime is a pre-Nextgen Update Fallout release.
+          */
+diff --git a/CommonLibF4/src/REL/Module.cpp b/CommonLibF4/src/REL/Module.cpp
+index dbd105e5..8017ab87 100644
+--- a/CommonLibF4/src/REL/Module.cpp
++++ b/CommonLibF4/src/REL/Module.cpp
+@@ -52,7 +52,8 @@ namespace REL
+ 				_runtime = Runtime::VR;
+ 				break;
+ 			default:
+-				_runtime = (_version[2] > 163) ? Runtime::NG : Runtime::F4;
++				// MG: 1.11.x (Anniversary) shares the NG id space; by build alone 1.11.137 and 1.11.159 read as F4.
++				_runtime = (_version[1] >= 11 || _version[2] > 163) ? Runtime::NG : Runtime::F4;
+ 			}
+ 			return;
+ 		}

@@ -1,0 +1,23 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg/master/scripts/vcpkg.schema.json",
+  "name": "commonlibf4",
+  "version-date": "2026-11-08",
+  "port-version": 0,
+  "description": "CommonLibF4, pinned to alandtse/CommonLibF4 15f504ea (MIT), built for Next-Gen ids, patched for an exact-match id lookup and Anniversary (1.11.x) runtime detection. See portfile.cmake and PortingPlan.md D2.",
+  "homepage": "https://github.com/alandtse/CommonLibF4",
+  "license": "MIT",
+  "supports": "windows & x64",
+  "dependencies": [
+    {
+      "name": "vcpkg-cmake",
+      "host": true
+    },
+    {
+      "name": "vcpkg-cmake-config",
+      "host": true
+    },
+    "rapidcsv",
+    "rsm-mmio",
+    "spdlog"
+  ]
+}
