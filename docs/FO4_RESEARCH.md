@@ -155,8 +155,8 @@ by these menus (check in 0.4).
   imports `GetAsyncKeyState`, `ClipCursor` / `GetClipCursor`, `SetCursorPos`, `GetCursorPos`, `ShowCursor` and
   `MapVirtualKeyA`.
 - **Device classes and vtables** (found by scanning the executable's RTTI: TypeDescriptor, then the
-  CompleteObjectLocator, then the vtable after it; the RVAs mapped through `version-1-11-240-0.bin`. The scanner is a
-  throwaway script, not committed):
+  CompleteObjectLocator, then the vtable after it; the RVAs mapped through `version-1-11-240-0.bin`. The scanner is
+  `spikes/fo4/tools/rtti_scan.py`):
 
   | Class | Vtable RVA | AE id |
   |---|---|---|
