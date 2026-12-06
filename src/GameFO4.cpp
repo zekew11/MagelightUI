@@ -461,12 +461,58 @@ namespace Magelight::Game
 
     bool HasTaskQueue() noexcept { return F4SE::GetTaskInterface() != nullptr; }
 
+    // F4SE usually drains its task queue on the main thread, but during a quick load (no loading screen) it drained it
+    // on another thread (2026-12-06: kPreLoadGame's and kPostLoadGame's tasks ran there). A task that finds itself off
+    // the main thread is held and run by RunHeldTasks at the main thread's next frame. It is never handed back to F4SE:
+    // F4SE drains until its queue is empty, so a task that posts itself again spins that thread (invariant 1).
+    namespace
+    {
+        std::atomic<DWORD> s_taskMainThread{ 0 };
+        std::mutex s_heldTasksLock;
+        std::vector<std::function<void()>> s_heldTasks;
+        std::atomic<bool> s_anyHeldTask{ false };
+    }
+
+    // MainFO4.cpp, at plugin load (F4SE's load thread is the main thread, 0.2).
+    void SetTaskMainThread(DWORD id) noexcept { s_taskMainThread.store(id); }
+
     bool AddTask(std::function<void()> fn)
     {
         const auto* ti = F4SE::GetTaskInterface();
         if (!ti) return false;
-        ti->AddTask(std::move(fn));
+        ti->AddTask([fn = std::move(fn)]() mutable {
+            const DWORD main = s_taskMainThread.load();
+            if (!main || GetCurrentThreadId() == main) {
+                fn();
+                return;
+            }
+            static std::atomic<int> s_left{ 8 };
+            if (s_left.fetch_sub(1) > 0)
+                MgLog::info("Magelight: F4SE ran a task on thread {}; held for the main thread's next frame",
+                    GetCurrentThreadId());
+            std::lock_guard<std::mutex> lk(s_heldTasksLock);
+            s_heldTasks.push_back(std::move(fn));
+            s_anyHeldTask.store(true);
+        });
         return true;
+    }
+
+    void RunHeldTasks()
+    {
+        if (!s_anyHeldTask.load()) return;
+        std::vector<std::function<void()>> batch;
+        {
+            std::lock_guard<std::mutex> lk(s_heldTasksLock);
+            batch.swap(s_heldTasks);
+            s_anyHeldTask.store(false);
+        }
+        for (auto& job : batch) {
+            try {
+                job();
+            } catch (...) {
+                MgLog::error("Magelight: a held game task threw - skipped");
+            }
+        }
     }
 
     // ── Runtime facts ───────────────────────────────────────────────────────

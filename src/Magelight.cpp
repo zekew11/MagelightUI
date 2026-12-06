@@ -9892,6 +9892,7 @@ float4 ps_straight(VSOut i) : SV_Target {
         // Taken: this frame already passed the page fiber by, so the next one starts Ultralight, as after a refusal.
         const bool onMain = tid == s_mainThreadId;
         s_mainPresenting.store(onMain);
+        if (onMain) Game::RunHeldTasks();   // tasks the extender ran on another thread (Fallout 4's quick load)
         if (onMain && TakePageInitFailure()) return;
         // World-ready FALLBACK (0.17.9): SKSEVR never delivered kNewGame for
         // an Alternate Perspective new game (field 2026-09-03: SKSE dispatched

@@ -27,6 +27,11 @@
 #include "MagelightPapyrus.h"
 #include "MagelightSysInfo.h"
 
+namespace Magelight::Game
+{
+    void SetTaskMainThread(DWORD id) noexcept;   // GameFO4.cpp: the thread a task must run on (AddTask)
+}
+
 // The plugin record F4SE reads before loading (the NG-style F4SEPlugin_Version). The version derives from CMake
 // (PLUGIN_VERSION_MAJOR/MINOR/PATCH), the single source of truth. Address-library ids only: AE 1.11.240 is the
 // runtime this build is checked on (D1); others join as Phase 10b checks them.
@@ -190,6 +195,7 @@ F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* a_f4se)
     // false: CommonLib's own log setup would open Magelight.log under a second logger.
     F4SE::Init(a_f4se, false);
     s_mainThread = GetCurrentThreadId();
+    Magelight::Game::SetTaskMainThread(s_mainThread);
     InitializeLogging();
     MgLog::info("{} v{} loading (built {} {})", PLUGIN_NAME, PLUGIN_VERSION, __DATE__, __TIME__);
     Magelight::Papyrus::Register();   // before the runtime check: scripts must always find their natives

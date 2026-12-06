@@ -26,6 +26,11 @@ namespace Magelight::Game
     /// (fn is dropped). May throw what the extender's queue throws (an allocation): GameTask::Post catches it.
     bool AddTask(std::function<void()> fn);
 
+    /// Runs, in order, the tasks the extender handed to a thread other than the main thread (Fallout 4: F4SE drains
+    /// its queue on another thread during a quick load), which AddTask held for the main thread. The host calls it at
+    /// the start of each main-thread frame. Skyrim: nothing to run.
+    void RunHeldTasks();
+
     // ── Runtime facts (area 3) ──────────────────────────────────────────────
 
     /// The VR build of the game. Decided at load, never changes. Always false on Fallout 4 until Phase 11.
