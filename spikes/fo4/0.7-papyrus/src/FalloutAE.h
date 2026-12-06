@@ -1,7 +1,8 @@
 #pragma once
 
-// RE/Fallout.h (alandtse 15f504ea) without ImageSpaceEffect.h, PowerArmor.h and Workshop.h, whose namespace-scope
-// REL::Relocations resolve at DLL load with Old-Gen-only ids and fail the plugin on AE (Phase 0.7 run 1).
+// RE/Fallout.h (alandtse 15f504ea) without ImageSpaceEffect.h, PowerArmor.h, Utilities.h and Workshop.h, whose namespace-scope
+// REL::Relocations resolve at DLL load with Old-Gen-only ids and fail the plugin on AE (Phase 0.7 runs 1, 2;
+// spikes/fo4/tools/loadtime_relocs.py lists them all).
 #include "F4SE/Impl/PCH.h"
 #include "RE/Bethesda/AITimeStamp.h"
 #include "RE/Bethesda/ActiveEffect.h"
@@ -236,7 +237,6 @@
 #include "RE/Bethesda/UIMessageQueue.h"
 #include "RE/Bethesda/UIShaderFXInfo.h"
 #include "RE/Bethesda/UserEvents.h"
-#include "RE/Bethesda/Utilities.h"
 #include "RE/Bethesda/VATS.h"
 #include "RE/Bethesda/bhkCharacterController.h"
 #include "RE/Bethesda/bhkPickData.h"
