@@ -162,6 +162,8 @@ static void OnF4SEMessage(F4SE::MessagingInterface::Message* msg)
     if (type == F4SE::MessagingInterface::kPreLoadGame && msg->data && msg->dataLen) {
         saveName.assign(static_cast<const char*>(msg->data), strnlen(static_cast<const char*>(msg->data), msg->dataLen));
     }
+    // Before the deferral: the stall watchdog must know of the load now, not once it is over.
+    if (type == F4SE::MessagingInterface::kPreLoadGame) Magelight::NoteLoadBegun();
     const DWORD from = GetCurrentThreadId();
     if (from == s_mainThread) {
         HandleF4SEMessage(type, data, saveName);

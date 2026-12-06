@@ -359,6 +359,7 @@ namespace Magelight {
     // StallWatchdog below. Magelight.json "stallWatchdog": false disables.
     static std::atomic<long long> s_lastPresentMs{ 0 };
     static std::atomic<DWORD>     s_lastPresentTid{ 0 };
+    static std::atomic<long long> s_loadBegunMs{ 0 };   // NoteLoadBegun: when the last load began (steady clock ms)
     static std::atomic<bool>      s_stallWatchdog{ true };
     // Magelight.json "exceptionTelemetry": false takes the fault logger (VectoredLogger) out of the chain.
     static std::atomic<bool>      s_exceptionTelemetry{ true };
@@ -5210,6 +5211,11 @@ namespace Magelight {
                 }
             }
             const long long gap = now - (hung ? lastMs : std::max(lastMs, bgLastMs));
+            // A load that began within a second of the last frame owns the gap until its loading screen presents
+            // (Fallout 4: about 1.6 s of no frame at every quick load, 2026-12-06 soak). Each report spent there would
+            // count toward the cap of 12; past 10 s the gap is sampled again, so a load that hangs is still named.
+            const long long loadBegun = s_loadBegunMs.load();
+            if (loadBegun && loadBegun + 1000 >= lastMs && now - loadBegun < 10000) continue;
             if (gap < s_stallThresholdMs.load()) continue;
             if (now - lastReportMs < 5000) continue;
             lastReportMs = now;
@@ -12745,6 +12751,12 @@ float4 ps_straight(VSOut i) : SV_Target {
             s_uiModeExitCbs.end()) {
             s_uiModeExitCbs.push_back(cb);
         }
+    }
+
+    void NoteLoadBegun() noexcept
+    {
+        s_loadBegunMs.store(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                std::chrono::steady_clock::now().time_since_epoch()).count());
     }
 
     void HoldWorldReady()

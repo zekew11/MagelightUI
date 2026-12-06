@@ -83,6 +83,10 @@ namespace Magelight {
     // open; DropHeldWorldReady (a load beginning) forgets it. Main thread only.
     void HoldWorldReady();
     void DropHeldWorldReady();
+    // A load is beginning (Fallout 4: kPreLoadGame, on whichever thread F4SE sends it). The game presents no frame
+    // for a second or two as a load starts, before its loading screen draws; the stall watchdog skips that gap.
+    // Any thread.
+    void NoteLoadBegun() noexcept;
 
     // ── Views + JS <-> C++ bridge (per-view) ──────────────────────────────
     //

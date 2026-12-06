@@ -17,8 +17,8 @@ spike found). The project rules are in `CLAUDE.md`.
 | 7 Papyrus, manifest, sounds and messages | done 2026-12-06 |
 | D7 events to Papyrus | done 2026-12-06 (F4SE external events) |
 | 8 composite modes and compatibility | done 2026-12-06 (ENB, ReShade, upscalers, frame generation, Smooth Motion, overlays: untested, listed so) |
-| 9 hardening and tests | done 2026-12-06 but the soak, **deferred by the user** (open items) |
-| **10 docs, header and release** | **next** |
+| 9 hardening and tests | done 2026-12-06; a one-hour soak run (the two-hour one is still open) |
+| **10 docs, header and release** | **in progress**: docs, notices, version done; `/code-review` deferred to a fresh session; release waits on D5 |
 
 ### Phase 9 (done 2026-12-06, the soak deferred)
 
@@ -463,9 +463,16 @@ freeze-background / freeze-pause counts (0.4).
 
 ## Open items carried forward
 
-- **Phase 9's soak (deferred by the user):** about two hours of play, ~50 quick save / load cycles, Main Menu loads, a
-  New Game, pages opened and left to hibernate; then read the whole log (memory over time, faults, stalls, each load
-  boundary). The protocol is in the Phase 9 section.
+- **Phase 9's soak, part 1 (2026-12-06, 1.10.0.0, about an hour):** 16 quick / Main Menu loads, pages opened and
+  closed, the Pip-Boy, Pause Menu, console and terminals; the user saw nothing odd. No fault and no error but the
+  known ReactConfig page. Magelight's memory was flat from 13:05 to 13:55 (JS 3.5 MB, tiles 64.8 MB, render targets
+  107.2 MB, 11 views live); the game's private bytes moved between 5.9 and 7.4 GB with its loads. Eight stall
+  reports, every one the game's own 1.5-1.7 s without a frame as a quick load begins (kPreLoadGame came about 1.5 s
+  before each; main thread in its message loop): 1.10.0.1 makes the watchdog skip a gap a load began
+  (`NoteLoadBegun`, at most 10 s), since each such report counted toward its cap of 12 a session. Not exercised:
+  hibernation (no deployed view sets it), a New Game. Still open: the longer soak, with those two. The log is in
+  the scratchpad (`soak1-Magelight.log`).
+- **`/code-review` over the branch:** deferred by the user to a fresh session.
 - **Low-memory guard in game:** not raisable on the user's PC (page files can grow by 91 GB); needs a PC short of
   commit.
 
