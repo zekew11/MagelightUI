@@ -10,6 +10,7 @@
 // Never include RE/Fallout.h (see cmake/PCH.h).
 
 #include "Game.h"
+#include "MagelightGameTask.h"
 
 #include <algorithm>
 #include <atomic>
@@ -1016,18 +1017,226 @@ namespace Magelight::Game
         return "not read (Phase 3)";
     }
 
-    // ── Input (Phase 4 / 5: the device manager's sinks, BSPCKeyboardDevice::Poll 553595 slot 1; 0.3, 0.3b) ────
+    // ── Input (Phase 3: the receivers' hooks and MenuCursor; the keyboard mute and the pad are Phase 4 / 5) ──────
+    //
+    // Fallout 4 has no event source on the device manager (0.3): each frame it hands one InputEvent queue to each
+    // receiver's PerformInputProcessing (vtable slot 0), in the order MenuControls > UI > PlayerControls >
+    // PlayerCamera. The pad stage runs inside MenuControls' call, before it: ahead of every game handler, F4SE's too,
+    // as Skyrim's prepended sink. The main stage runs after PlayerControls' call, as Skyrim's appended sink (after the
+    // game's own handling). Both on whichever thread the input job lands on (0.3: job threads in game, main in menus).
 
-    bool CursorPosition(float&, float&) { return false; }
-    void SetCursorPosition(float, float) {}
+    namespace
+    {
+        constexpr std::uint64_t kMenuCursorId = 4803837;          // MenuCursor*, 0.4
+        constexpr std::size_t kCursorPosX = 0x24, kCursorPosY = 0x28;   // int32, back-buffer pixels (0.4: max 3440,1440)
+        constexpr std::uint64_t kVtMenuControlsId = 897854;       // receiver at +0x00, 0.3 (hooked there)
+        constexpr std::uint64_t kVtPlayerControlsId = 1410640;    // receiver at +0x00, 0.3 (hooked there)
+
+        // InputEvent (alandtse's layout, read in 0.3): device +0x08, type +0x10, next +0x18. IDEvent: user event name
+        // +0x28 (BSFixedString), idCode +0x30. ButtonEvent: value +0x38, heldDownSecs +0x3C. MouseMoveEvent: dx +0x38,
+        // dy +0x3C. A key's idCode is the Windows virtual key (0.3), not a DirectInput scancode as on Skyrim.
+        constexpr std::size_t kEvDevice = 0x08, kEvType = 0x10, kEvNext = 0x18, kEvUserEvent = 0x28, kEvId = 0x30,
+                              kEvValue = 0x38, kEvHeld = 0x3C;
+        constexpr std::uint32_t kEvButton = 0, kEvMouseMove = 1;
+        constexpr std::uint32_t kDevKeyboard = 0, kDevMouse = 1;
+        constexpr int kMaxEvents = 256;   // a longer chain is a wrong read, not a frame's input
+
+        using Perform_t = void (*)(void* receiver, void* head);
+        Perform_t s_origMenuControls = nullptr;
+        Perform_t s_origPlayerControls = nullptr;
+
+        // The host's key code: the DirectInput scancode, extended keys in the 0x80 range (PeekHotkey's rule).
+        std::uint32_t ScancodeOfVirtualKey(std::uint32_t vk) noexcept
+        {
+            const UINT sc = MapVirtualKeyW(vk, MAPVK_VK_TO_VSC_EX);
+            if (!sc) return 0;
+            return (sc & 0xFF) | (((sc >> 8) == 0xE0 || (sc >> 8) == 0xE1) ? 0x80u : 0u);
+        }
+
+        MouseButton MouseButtonOf(std::uint32_t id) noexcept
+        {
+            switch (id) {
+            case 0: return MouseButton::kLeft;   // 0.3: the left button
+            case 1: return MouseButton::kRight;
+            case 2: return MouseButton::kMiddle;
+            case 3: return MouseButton::kBack;
+            case 4: return MouseButton::kForward;
+            case 0x800: return MouseButton::kWheelUp;
+            case 0x900: return MouseButton::kWheelDown;
+            default: return MouseButton::kOther;
+            }
+        }
+
+        struct RawEvent
+        {
+            std::uint32_t device = 0, type = UINT32_MAX, id = 0;
+            float value = 0, held = 0;
+            std::int32_t dx = 0, dy = 0;
+            std::uintptr_t next = 0;
+            char userEvent[48] = {};
+        };
+
+        bool ReadEvent(std::uintptr_t ev, RawEvent& out) noexcept
+        {
+            __try {
+                out.device = *reinterpret_cast<const std::uint32_t*>(ev + kEvDevice);
+                out.type = *reinterpret_cast<const std::uint32_t*>(ev + kEvType);
+                out.next = *reinterpret_cast<const std::uintptr_t*>(ev + kEvNext);
+                if (out.type == kEvButton) {
+                    out.id = *reinterpret_cast<const std::uint32_t*>(ev + kEvId);
+                    out.value = *reinterpret_cast<const float*>(ev + kEvValue);
+                    out.held = *reinterpret_cast<const float*>(ev + kEvHeld);
+                } else if (out.type == kEvMouseMove) {
+                    out.dx = *reinterpret_cast<const std::int32_t*>(ev + kEvValue);
+                    out.dy = *reinterpret_cast<const std::int32_t*>(ev + kEvHeld);
+                }
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                return false;
+            }
+            if (out.type == kEvButton) {
+                std::uintptr_t entry = 0;
+                if (ReadPtr(ev + kEvUserEvent, entry) && entry) ReadFixedString(entry, out.userEvent, sizeof(out.userEvent));
+            }
+            return true;
+        }
+
+        InputEvent Translate(const RawEvent& r)
+        {
+            InputEvent out;
+            out.device = static_cast<int>(r.device);
+            if (r.type == kEvButton) {
+                out.value = r.value;
+                out.held = r.held;
+                out.down = r.value != 0.0f && r.held == 0.0f;
+                out.up = r.value == 0.0f && r.held != 0.0f;
+                out.pressed = r.value != 0.0f;
+                out.userEvent = r.userEvent[0] ? r.userEvent : nullptr;
+                if (r.device == kDevKeyboard) {
+                    out.kind = InputEvent::Kind::kKey;
+                    out.code = ScancodeOfVirtualKey(r.id);
+                } else if (r.device == kDevMouse) {
+                    out.kind = InputEvent::Kind::kMouseButton;
+                    out.code = static_cast<std::uint32_t>(MouseButtonOf(r.id));
+                }
+                // The pad (device 2) is Phase 5: its buttons pass as kOther until its codes are mapped and run in game.
+            } else if (r.type == kEvMouseMove) {
+                out.kind = InputEvent::Kind::kMouseMove;
+                out.dx = r.dx;
+                out.dy = r.dy;
+            }
+            return out;
+        }
+
+        // Takes an event out of the chain. The queue's head is handed to every receiver by value, so a head cannot be
+        // unlinked for the receivers after this one: it is neutralized instead (a button neither down nor up, a move of
+        // nothing), which every handler reads as no input.
+        void DropEvent(std::uintptr_t prev, std::uintptr_t ev, std::uintptr_t next, std::uint32_t type) noexcept
+        {
+            __try {
+                if (prev) {
+                    *reinterpret_cast<std::uintptr_t*>(prev + kEvNext) = next;
+                } else if (type == kEvButton) {
+                    *reinterpret_cast<float*>(ev + kEvValue) = 0.0f;
+                    *reinterpret_cast<float*>(ev + kEvHeld) = 0.0f;
+                } else if (type == kEvMouseMove) {
+                    *reinterpret_cast<std::int32_t*>(ev + kEvValue) = 0;
+                    *reinterpret_cast<std::int32_t*>(ev + kEvHeld) = 0;
+                }
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+            }
+        }
+
+        void RunStage(GameHost::InputStage stage, void* head) noexcept
+        {
+            try {
+                GameTask::Scope pumpScope;   // posts from the host's handling go through the pump (MagelightGameTask.h)
+                if (!GameHost::BeginInputBatch(stage, head == nullptr)) return;
+                std::uintptr_t prev = 0;
+                auto ev = reinterpret_cast<std::uintptr_t>(head);
+                for (int i = 0; ev && i < kMaxEvents; ++i) {
+                    RawEvent r;
+                    if (!ReadEvent(ev, r)) break;
+                    if (GameHost::OnInputEvent(stage, Translate(r))) DropEvent(prev, ev, r.next, r.type);
+                    else prev = ev;
+                    ev = r.next;
+                }
+                GameHost::EndInputBatch(stage);
+            } catch (...) {
+            }
+        }
+
+        void Hook_MenuControlsPerform(void* receiver, void* head)
+        {
+            RunStage(GameHost::InputStage::kPad, head);
+            s_origMenuControls(receiver, head);
+        }
+
+        void Hook_PlayerControlsPerform(void* receiver, void* head)
+        {
+            s_origPlayerControls(receiver, head);
+            RunStage(GameHost::InputStage::kMain, head);
+        }
+
+        // Replaces a vtable slot; the previous target, or null when the slot could not be written.
+        void* PatchSlot(std::uintptr_t vtable, int slot, void* hook) noexcept
+        {
+            auto** at = reinterpret_cast<void**>(vtable) + slot;
+            DWORD old = 0;
+            if (!VirtualProtect(at, sizeof(void*), PAGE_READWRITE, &old)) return nullptr;
+            void* prev = InterlockedExchangePointer(at, hook);
+            VirtualProtect(at, sizeof(void*), old, &old);
+            return prev;
+        }
+
+        std::uintptr_t MenuCursorObject() noexcept
+        {
+            static const std::uintptr_t s_slot = Resolve("MenuCursor", kMenuCursorId);
+            return Singleton(s_slot);
+        }
+    }
+
+    bool CursorPosition(float& x, float& y)
+    {
+        const std::uintptr_t c = MenuCursorObject();
+        std::uint32_t px = 0, py = 0;
+        if (!c || !ReadU32(c + kCursorPosX, px) || !ReadU32(c + kCursorPosY, py)) return false;
+        x = static_cast<float>(static_cast<std::int32_t>(px));
+        y = static_cast<float>(static_cast<std::int32_t>(py));
+        return true;
+    }
+
+    void SetCursorPosition(float x, float y)
+    {
+        const std::uintptr_t c = MenuCursorObject();
+        if (!c) return;
+        __try {
+            *reinterpret_cast<std::int32_t*>(c + kCursorPosX) = static_cast<std::int32_t>(x);
+            *reinterpret_cast<std::int32_t*>(c + kCursorPosY) = static_cast<std::int32_t>(y);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+        }
+    }
+
     int CursorShowCount() { return INT_MIN; }
     bool MouseIsBackground() { return false; }
     PadState ReadGamepad() { return {}; }
 
     bool InstallInput()
     {
-        NotYet(Later::kInput);
-        return false;
+        static bool s_installed = false;
+        if (s_installed) return true;
+        const std::uintptr_t menuControls = Resolve("MenuControls vtable", kVtMenuControlsId);
+        const std::uintptr_t playerControls = Resolve("PlayerControls vtable", kVtPlayerControlsId);
+        if (!menuControls || !playerControls) return false;
+        s_origMenuControls = reinterpret_cast<Perform_t>(PatchSlot(menuControls, 0, reinterpret_cast<void*>(&Hook_MenuControlsPerform)));
+        s_origPlayerControls = reinterpret_cast<Perform_t>(PatchSlot(playerControls, 0, reinterpret_cast<void*>(&Hook_PlayerControlsPerform)));
+        if (!s_origMenuControls || !s_origPlayerControls) {
+            MgLog::error("Magelight: Fallout 4 seam: the input receivers could not be hooked - no input stages");
+            return false;
+        }
+        s_installed = true;
+        MgLog::info("Magelight: input - the pad stage runs before MenuControls, the main stage after PlayerControls "
+                    "(the keyboard mute and the pad: Phase 4 / 5)");
+        return true;
     }
 
     bool InstallKeyboardMute() { return false; }
