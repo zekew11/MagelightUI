@@ -52,6 +52,15 @@ In game and working (runs of 2026-12-05):
   closes, five open/close cycles, no hang. Not exercised: a pause changed in place on an open page (no caller on
   Fallout 4 until the Papyrus tier or a test plugin).
 
+- **Other menus:** Fallout 4's input menus mostly do not pause, so hotkeys are also refused while any menu with
+  kUsesMenuContext is open (`Game::InputMenuOpen`; Magelight's, CursorMenu and MainMenu excepted; Skyrim answers
+  false). Run 2026-12-06: F7 refused over the Pip-Boy, a terminal, a container and the console, and opens in play.
+  The host's toggle key (Page Up) is not gated (ToggleVisible, as on Skyrim) and opens over the Pip-Boy. A menu
+  opened over a page can only come from a script while the keyboard is muted: not tested by hand.
+  Flags seen (first-seen log): HUDMenu 0x80C840, ButtonBarMenu 0x84CD44, FaderMenu 0x842, VignetteMenu 0x840,
+  CursorMenu 0x2800840 (none with 0x8); PipboyMenu 0xACA145 d8, ContainerMenu 0x80DA54C d6, PauseMenu 0x84C8E5D
+  d11, Console 0x8C7 d19, MainMenu 0x80C8ECD d14, LoadingMenu 0x8AC1 d14, MagelightFocus 0x84C d18.
+
 Left in Phase 3: other
 menus over a page (Pip-Boy, terminal, console, the cursor pin); the post-exit key trace in `GameFO4.cpp`
 (`TraceAfterUnmute`) can go once 3c is done. `views/config` (the React example) needs Node.js, which is not

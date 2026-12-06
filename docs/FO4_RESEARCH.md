@@ -349,6 +349,14 @@ Not a spike: what Phase 3's runs added to 0.3b.
 - So Magelight takes out a keyboard press in the first 300 ms after the mute ends, and its release, in the pad stage
   (before `MenuControls`), typing each kNone.
 
+### Menu flags seen (Phase 3 run, 2026-12-06)
+
+Each menu's flags (`IMenu +0x58`) and depth (`+0x64`) the first time it opened: HUDMenu 0x80C840 d5, ButtonBarMenu
+0x84CD44 d16, FaderMenu 0x842 d6, VignetteMenu 0x840 d3, CursorMenu 0x2800840 d20, PipboyMenu 0xACA145 d8,
+ContainerMenu 0x80DA54C d6, PauseMenu 0x84C8E5D d11, Console 0x8C7 d19, MainMenu 0x80C8ECD d14, LoadingMenu 0x8AC1
+d14. The menus that take input carry kUsesMenuContext (0x8); the HUD's, the button bar's and the cursor's do not.
+The Pip-Boy and the container do not pause (no 0x1): the hotkey gate reads 0x8 (`Game::InputMenuOpen`).
+
 ## 0.4 Menus and cursor
 
 **Addresses (AE 1.11.240).** Nearly every IMenu, UI and Scaleform id alandtse carries is Old-Gen only, and **absent
