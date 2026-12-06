@@ -523,8 +523,22 @@ namespace Magelight::Game
         return false;
     }
 
-    bool GameIsPaused() { return false; }
-    std::uint32_t PauseCount() { return 0; }
+    // UI's pause count (+0x1E0, alandtse's "menuMode"): the open menus with kPausesGame (0.4, confirmed: 1 with ours
+    // pausing, 0 for a cursor menu without it, 1 at the main menu and loading screens). The two freeze counts follow
+    // it at +0x1EC (kFreezeFrameBackground) and +0x1F0 (kFreezeFramePause).
+    namespace
+    {
+        constexpr std::size_t kUiPauseCount = 0x1E0, kUiFreezeBgCount = 0x1EC;
+    }
+
+    std::uint32_t PauseCount()
+    {
+        const std::uintptr_t ui = Singleton(UiSlot());
+        std::uint32_t n = 0;
+        return ui && ReadU32(ui + kUiPauseCount, n) ? n : 0;
+    }
+
+    bool GameIsPaused() { return PauseCount() > 0; }
     std::uint32_t TextEntryCount() { return 0; }
     bool PlayerInLoadedCell() { return false; }
     bool ReadPlayerSummary(PlayerSummary&) { return false; }
@@ -998,10 +1012,45 @@ namespace Magelight::Game
         return ReadLiveFocusFlags(flags) && (flags & kFlagFreezeFrameBackground);
     }
 
-    // Changing the pause or the freeze of an open focus menu (invariant 18) comes with the rest of the pause work
-    // (Phase 3c); until then a page's change takes effect at its next open.
-    bool SetFocusMenuFrozen(bool) { return false; }
-    bool SetFocusMenuPause(bool) { return false; }
+    // The pause or the freeze of the open focus menu, changed in place (invariant 18). The engine counts a menu's
+    // kPausesGame / kFreezeFrameBackground when it opens and takes the count back by the flag it sees when it closes
+    // (0.4: both counts back to 0 at the close), so a flag changed in place moves its count by hand, as Skyrim's
+    // numPausesGame. Game thread; the counts are UI's, which the job threads read.
+    namespace
+    {
+        bool FlipFocusFlag(std::uint32_t flag, std::size_t uiCount, bool on) noexcept
+        {
+            const std::uintptr_t menu = s_liveFocusMenu.load();
+            const std::uintptr_t ui = Singleton(UiSlot());
+            if (!menu || !ui) return false;
+            __try {
+                auto& flags = *reinterpret_cast<std::uint32_t*>(menu + kMenuFlags);
+                auto& count = *reinterpret_cast<std::uint32_t*>(ui + uiCount);
+                const bool has = (flags & flag) != 0;
+                if (on && !has) {
+                    flags |= flag;
+                    ++count;
+                } else if (!on && has) {
+                    flags &= ~flag;
+                    if (count > 0) --count;
+                }
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                return false;
+            }
+            return true;
+        }
+    }
+
+    bool SetFocusMenuFrozen(bool frozen)
+    {
+        const bool ok = FlipFocusFlag(kFlagFreezeFrameBackground, kUiFreezeBgCount, frozen);
+        std::uint32_t n = 0;
+        if (const std::uintptr_t ui = Singleton(UiSlot()); ok && ui && ReadU32(ui + kUiFreezeBgCount, n))
+            MgLog::info("Magelight: focus menu freeze -> {} (freeze count {})", frozen, n);
+        return ok;
+    }
+
+    bool SetFocusMenuPause(bool pause) { return FlipFocusFlag(kFlagPausesGame, kUiPauseCount, pause); }
 
     // ── The engine's end of frame (Phase 8) ──────────────────────────────────
 
