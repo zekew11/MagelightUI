@@ -338,6 +338,17 @@ Phase 6 (GamepadSink's place is `MenuControls::PerformInputProcessing` either wa
   to route it. The cursor still has to follow the game's `MenuCursor` (0.4).
 - The game clips the cursor every frame, which Phase 6 must handle.
 
+### 0.3c The closing key (Phase 3 runs, 2026-12-05)
+
+Not a spike: what Phase 3's runs added to 0.3b.
+- **A tap is not always the net change.** An Escape pressed and released while Poll was skipped, released just
+  before Poll resumed, came out of the first Polls as a press then a release (`Pause`, then `Cancel`): the Pause Menu
+  opened and closed. In other runs the same tap produced nothing. Waiting for every key to be up does not help.
+- **The queue's head cannot be unlinked, and zeroing it is not enough.** Each such event was the queue's head. Set to
+  value 0 / held 0 it still opened the Pause Menu. With its type also set to kNone (7) no handler acted on it.
+- So Magelight takes out a keyboard press in the first 300 ms after the mute ends, and its release, in the pad stage
+  (before `MenuControls`), typing each kNone.
+
 ## 0.4 Menus and cursor
 
 **Addresses (AE 1.11.240).** Nearly every IMenu, UI and Scaleform id alandtse carries is Old-Gen only, and **absent

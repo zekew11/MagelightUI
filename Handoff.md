@@ -9,8 +9,38 @@ spike found). The project rules are in `CLAUDE.md`.
 the badge: it draws in game across load, New Game, quit to the main menu and load again, and alt-tab, with the
 page thread on (async GPU), off (the fiber) and with `forceCpu`; the log is clean. The app page waits for UI mode
 (Phase 3), as the exit's split allowed.
-Next session: Phase 3 (UI mode, menus and cursor). Its open items are listed under "Open items carried forward",
-and Phase 2's leftovers that belong to it under "Phase 2 (done)".
+**Phase 3 (UI mode, menus and cursor) is under way**; see "Phase 3 (in progress)" below for what runs in game and
+what is left. Its other open items are under "Open items carried forward".
+
+### Phase 3 (in progress, 2026-12-05)
+
+In game and working (runs of 2026-12-05):
+- **3a menus:** `MagelightFocus` (depth 18, kBasicMenuNav) and the overlay are the game's IMenu with copied vtables
+  and the generated AS3 `interface/fo4/magelightfocus.swf` (`make_magelightfocus.py`). The menu stack names them by
+  their `menuName` field (+0x50): their RTTI class reads `IMenu`, which made the host re-show a focus menu that was
+  open.
+- **Input stages:** the pad stage runs inside `MenuControls`' PerformInputProcessing (vtable 897854 slot 0) before
+  it, the main stage after `PlayerControls`' (1410640 slot 0). Virtual keys become the host's scancodes in the seam;
+  `MapVirtualKey` gives the navigation keys their keypad codes (Page Up read 0x49), so the extended ones are listed.
+  Page Up, Home, F6, F7 hotkeys work; clicks, hover and typing reach the pages.
+- **Cursor:** MenuCursor's position (+0x24 / +0x28, back-buffer pixels) is read and written. The game's cursor is
+  hidden in CursorMenu's AdvanceMovie (245579 slot 4) with `menuCanBeVisible`. MenuCursor does not move under the
+  mouse while ours is up, so the host integrates raw deltas ("MenuCursor stalled"); its scale estimate grew run to
+  run (2.35, 3.50, 4.47): check it before relying on it.
+- **Keyboard mute:** `BSPCKeyboardDevice::Poll` (553595 slot 1) is skipped while UI mode is on and after it until no
+  key is down (1.5 s cap). The toggle key closes from the window path (`PeekHotkey`, shared host code), since the
+  muted stage never sees it.
+- **The closing key:** a key pressed and released inside the mute is not always dropped by the device (0.3b's "net
+  change" does not hold for a tap released just before Poll resumes): it came out as press + release, `Pause` /
+  `Cancel`, and opened the Pause Menu. A keyboard press in the first 300 ms after the mute, and its release, are
+  taken out in the pad stage. Every such event was the queue's head, and zeroing a head (value 0, held 0) is still
+  acted on: a taken-out event's type is now set to kNone (7), which fixed it. This applies to every event the host
+  consumes.
+
+Left in Phase 3: 3c, the controls layer (suspend and restore, another mod's layer off), pause / freeze, and other
+menus over a page (Pip-Boy, terminal, console, the cursor pin); the post-exit key trace in `GameFO4.cpp`
+(`TraceAfterUnmute`) can go once 3c is done. `views/config` (the React example) needs Node.js, which is not
+installed here.
 
 ### Phase 1 (done 2026-12-05)
 
@@ -170,8 +200,8 @@ Carried into Phase 3 and later (not part of Phase 2's exit):
 
 ## Deployed right now
 
-The Phase 2 build (commit `0b79a8e`, built with `build.ps1 -Examples` for the demo pages) is in the MO2 mod
-"Magelight FO4 Spikes" (`F4SE\` only; the example manifest mods under `stage\Magelight` were not deployed).
+The Phase 3 build (commit `2985f20`, built with `build.ps1 -Examples`) is in the MO2 mod "Magelight FO4 Spikes":
+`F4SE\`, `Interface\` and `Magelight\` (the example manifest mods) are deployed.
 `F4SE\Plugins\Magelight\Magelight.json` in that mod is `{ "demoViews": true }` (the runtime-dir fallback, used
 because there is no `My Games\Fallout4\F4SE\Magelight.json`; keep test settings in the mod, not the Documents
 folder; the `pageThread` false and `forceCpu` runs changed it there and it was put back). The user re-enabled the mod
@@ -210,18 +240,17 @@ freeze-background / freeze-pause counts (0.4).
 ## Open items carried forward
 
 - **Phase 3, from 0.4:**
-  - keep Escape from the game over a page (it opens the Pause Menu under ours);
   - drop flag bit 14 (`kDontHideCursorWhenTopmost`: no CursorMenu, mouse look stays on);
   - menu hooks run on job threads: nothing in them may assume the main thread;
   - the cursor pin against other menus over ours (console, Pip-Boy) is untested.
 - **Phase 6, from 0.3:**
   - the `WM_CHAR` / `WM_SYSCHAR` block (expected, not run);
-  - holding the Poll skip until the keys pressed during UI mode are up;
   - deduplicating presses (the main menu dispatches one queue twice);
   - stopping the game's twice-per-frame `ClipCursor` while a page holds the mouse;
   - a page's Tab against the game's Alt+Tab check;
   - the gamepad with a controller attached;
-  - a virtual-key (not DirectInput) key table in the seam.
+  - the rest of the virtual-key table (the hotkeys' extended keys are listed; the polled-keys rule and the
+    manifest's key names still assume DirectInput scancodes).
 - From 0.1: whether `F4SEPlugin_Query` is called on AE.
 - Phase 8: re-check the stack guarantee with a crash logger (Buffout 4) installed.
 
