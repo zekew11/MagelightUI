@@ -19,6 +19,7 @@ namespace mg
 		std::uintptr_t uiMessageQueueSingleton = 0;
 		std::uintptr_t scaleformManagerSingleton = 0;
 		std::uintptr_t menuCursorSingleton = 0;
+		std::uintptr_t consoleLogSingleton = 0;
 
 		// functions
 		std::uintptr_t registerMenu = 0;          // UI::RegisterMenu(UI*, const char*, create, staticUpdate)
@@ -30,6 +31,7 @@ namespace mg
 		std::uintptr_t imenuAdvanceMovie = 0;     // IMenu slot 4
 		std::uintptr_t fixedStringCtor = 0;       // BSFixedString::BSFixedString(this, const char*)
 		std::uintptr_t fixedStringDtor = 0;       // BSFixedString::~BSFixedString(this)
+		std::uintptr_t consoleAddString = 0;      // ConsoleLog::AddString(log, const char*), takes its own lock
 
 		// vtables
 		std::uintptr_t vtIMenu = 0;               // IMenu primary

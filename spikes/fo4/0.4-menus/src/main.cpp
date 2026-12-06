@@ -42,6 +42,8 @@ namespace
 	constexpr std::uint64_t kCursorMenuProcessMessage = 2248669;
 	constexpr std::uint64_t kFixedStringCtor = 2268666;
 	constexpr std::uint64_t kFixedStringDtor = 2268670;
+	constexpr std::uint64_t kConsoleLogSingleton = 4797437;  // powerof3 (MIT) hint
+	constexpr std::uint64_t kConsoleAddString = 2248593;     // NG id kept on AE (alandtse, MIT); spinlock + append
 	constexpr std::uint64_t kVtIMenu = 1345832;
 	constexpr std::uint64_t kVtIMenuInput = 986550;
 	constexpr std::uint64_t kVtCursorMenu = 245579;
@@ -123,6 +125,11 @@ F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* a_f4se)
 	cfg.imenuAdvanceMovie = Resolve("IMenu::AdvanceMovie", kIMenuAdvanceMovie);
 	cfg.fixedStringCtor = Resolve("BSFixedString(const char*)", kFixedStringCtor);
 	cfg.fixedStringDtor = Resolve("~BSFixedString", kFixedStringDtor);
+	cfg.consoleLogSingleton = Resolve("ConsoleLog singleton", kConsoleLogSingleton);
+	cfg.consoleAddString = Resolve("ConsoleLog::AddString", kConsoleAddString);
+	if (!Prologue("ConsoleLog::AddString", cfg.consoleAddString, { 0x48, 0x83, 0xEC, 0x68, 0x48, 0x89, 0x5C, 0x24, 0x70 })) {
+		cfg.consoleAddString = 0;  // optional: the key feedback goes to the log only
+	}
 	cfg.vtIMenu = Resolve("IMenu vtable", kVtIMenu);
 	cfg.vtIMenuInput = Resolve("IMenu input vtable", kVtIMenuInput);
 	cfg.vtCursorMenu = Resolve("CursorMenu vtable", kVtCursorMenu);

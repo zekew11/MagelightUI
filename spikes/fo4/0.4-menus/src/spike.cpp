@@ -582,6 +582,32 @@ namespace
 		Log("import %s: %s", a_name, !slot ? "not found" : PatchPointer(slot, a_hook, a_orig) ? "hooked" : "PATCH FAILED");
 	}
 
+	// ---- console feedback ------------------------------------------------------------------------
+
+	using ConsoleAddString_t = void (*)(void*, const char*);
+
+	// Also writes the line to the game's console (open it with ~ to read), so the tester need not
+	// read the log. Guarded: an unready console only loses the line.
+	void Say(const char* a_fmt, ...) noexcept
+	{
+		char line[512];
+		va_list args;
+		va_start(args, a_fmt);
+		std::vsnprintf(line, sizeof(line) - 2, a_fmt, args);
+		va_end(args);
+		Log("%s", line);
+		const std::uintptr_t console = Deref(g_cfg.consoleLogSingleton);
+		if (!g_cfg.consoleAddString || !console) {
+			return;
+		}
+		strcat_s(line, "\n");
+		__try {
+			reinterpret_cast<ConsoleAddString_t>(g_cfg.consoleAddString)(reinterpret_cast<void*>(console), line);
+		} __except (EXCEPTION_EXECUTE_HANDLER) {
+			Log("ConsoleLog::AddString FAULTED (code 0x%08lX)", GetExceptionCode());
+		}
+	}
+
 	// ---- window procedure: the keys -------------------------------------------------------------
 
 	WNDPROC g_origWndProc = nullptr;
@@ -601,15 +627,19 @@ namespace
 			DescribeMenus(menus, sizeof(menus), true);
 			Log("==== F7: queued %s for %s (variant '%s', hide '%s') -> %d %s", open ? "kHide" : "kShow", kMenuName,
 				kVariants[g_variant.load()].name, kHideNames[g_hideMode.load()], ok, menus);
+			Say("MgSpike04 F7: %s, flags '%s', cursor hide '%s'", open ? "closing" : "opening", kVariants[g_variant.load()].name,
+				kHideNames[g_hideMode.load()]);
 		} else if (a_vk == VK_F8) {
 			const int next = (g_variant.load() + 1) % kVariantCount;
 			g_variant.store(next);
 			Log("==== F8: variant '%s' (0x%X) for the next open", kVariants[next].name, kVariants[next].flags);
+			Say("MgSpike04 F8: flags '%s' (%d of %d) for the next open", kVariants[next].name, next + 1, kVariantCount);
 		} else if (a_vk == VK_F11) {
 			const int next = (g_hideMode.load() + 1) % 3;
 			g_hideMode.store(next);
 			Log("==== F11: CursorMenu hide mode '%s' (%s)", kHideNames[next],
 				g_open.load() ? "applies now" : "applies while our menu is open");
+			Say("MgSpike04 F11: cursor hide '%s' (%s)", kHideNames[next], g_open.load() ? "applies now" : "applies once the menu is open");
 		}
 	}
 
