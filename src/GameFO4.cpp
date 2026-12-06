@@ -1237,6 +1237,23 @@ namespace Magelight::Game
             }
         }
 
+        ULONGLONG UnmutedAt() noexcept;
+
+        // The keyboard events the game gets in the 3 s after UI mode ends: what a closing key turned into (the Pause
+        // Menu opened after one page's Escape and not another's, 2026-12-05).
+        void TraceAfterUnmute(GameHost::InputStage stage, const RawEvent& r) noexcept
+        {
+            if (r.type != kEvButton || r.device != kDevKeyboard || stage != GameHost::InputStage::kPad) return;
+            const ULONGLONG at = UnmutedAt();
+            if (!at || GetTickCount64() - at > 3000) return;
+            static std::atomic<int> s_left{ 40 };
+            if (s_left.fetch_sub(1) <= 0) return;
+            try {
+                MgLog::info("Magelight: after UI mode: key vk 0x{:02X} value {:.0f} held {:.2f} event '{}' ({} ms)", r.id,
+                            r.value, r.held, r.userEvent, GetTickCount64() - at);
+            } catch (...) {}
+        }
+
         void RunStage(GameHost::InputStage stage, void* head) noexcept
         {
             try {
@@ -1247,6 +1264,7 @@ namespace Magelight::Game
                 for (int i = 0; ev && i < kMaxEvents; ++i) {
                     RawEvent r;
                     if (!ReadEvent(ev, r)) break;
+                    TraceAfterUnmute(stage, r);
                     if (GameHost::OnInputEvent(stage, Translate(r))) DropEvent(prev, ev, r.next, r.type);
                     else prev = ev;
                     ev = r.next;
@@ -1332,6 +1350,7 @@ namespace Magelight::Game
         Poll_t s_origKeyboardPoll = nullptr;
         std::atomic<ULONGLONG> s_mutedUntil{ 0 };   // 0: no tail; else the tail's last moment
         std::atomic<bool> s_wasMuted{ false };
+        std::atomic<ULONGLONG> s_unmutedAt{ 0 };    // when the mute last ended (the tail's log, the stages' trace)
 
         bool AnyKeyDown() noexcept
         {
@@ -1353,13 +1372,22 @@ namespace Magelight::Game
                 return true;
             }
             const ULONGLONG now = GetTickCount64();
-            if (s_wasMuted.exchange(false)) s_mutedUntil.store(now + kMuteTailMs);
+            if (s_wasMuted.exchange(false)) {
+                s_mutedUntil.store(now + kMuteTailMs);
+                s_unmutedAt.store(now);
+            }
             const ULONGLONG until = s_mutedUntil.load();
             if (!until) return false;
             if (now < until && AnyKeyDown()) return true;
             s_mutedUntil.store(0);
+            static std::atomic<int> s_left{ 20 };
+            if (s_left.fetch_sub(1) > 0)
+                MgLog::info("Magelight: keyboard poll resumes {} ms after UI mode ended{}", now - s_unmutedAt.load(),
+                            now >= until ? " (a key still down at the cap)" : "");
             return false;
         }
+
+        ULONGLONG UnmutedAt() noexcept { return s_unmutedAt.load(); }
 
         void Hook_KeyboardPoll(void* device, float dt)
         {

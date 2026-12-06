@@ -4157,6 +4157,13 @@ namespace Magelight {
         const std::uint32_t scan = static_cast<std::uint32_t>((lparam >> 16) & 0xFF);
         if (!scan) return;
         const std::uint32_t dx = scan | ((lparam & (1 << 24)) ? 0x80u : 0u);
+        // The host's toggle key always leaves UI mode (docs/PAPYRUS.md). While the keyboard device is muted the input
+        // stage never sees it, so the window takes it here, as it takes Escape (FO4 run, 2026-12-05).
+        if (dx == s_toggleKey.load() && dx != 0) {
+            MgLog::info("Magelight: toggle key via window - leaving UI mode");
+            GameTask::Post([]() { SetUIMode(false); });
+            return;
+        }
         Api4::DispatchHotkey(dx, "window");
     }
 
