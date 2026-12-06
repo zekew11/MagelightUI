@@ -31,6 +31,9 @@ namespace Magelight::Game
     /// The VR build of the game. Decided at load, never changes. Always false on Fallout 4 until Phase 11.
     bool IsVR() noexcept;
 
+    /// The script extender's folder under Data ("SKSE", "F4SE"): the runtime lives in Data/<it>/Plugins/Magelight.
+    const wchar_t* ExtenderFolder() noexcept;
+
     // ── Renderer (area 4) ───────────────────────────────────────────────────
     // Engine-owned objects, borrowed: never Released. Null until the renderer exists (it does by kDataLoaded).
 

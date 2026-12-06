@@ -166,7 +166,7 @@ if (-not $env:CI -and $cachedTree -notmatch '/vcpkg_installed$') {   # CI caches
 if ($LASTEXITCODE -ne 0) { Write-Host "CMake configure FAILED" -ForegroundColor Red; exit 1 }
 
 # ── Build (with the SAN-style stale-DLL defenses) ────────────────────────────
-$mainCpp = Join-Path $PSScriptRoot "src\main.cpp"
+$mainCpp = Join-Path $PSScriptRoot "src\MainFO4.cpp"
 if (Test-Path $mainCpp) { (Get-Item $mainCpp).LastWriteTime = Get-Date }
 
 $buildLog = Join-Path $buildDir "build_output.log"
@@ -192,8 +192,8 @@ if ((Get-Item $dll).LastWriteTime -lt $script:BuildStartTime) {
 }
 
 # ── Stage a ready-to-install mod layout ──────────────────────────────────────
-# stage\SKSE\Plugins\Magelight.dll
-# stage\SKSE\Plugins\Magelight\{NAMESPACED Ultralight DLLs, resources\}
+# stage\F4SE\Plugins\Magelight.dll
+# stage\F4SE\Plugins\Magelight\{NAMESPACED Ultralight DLLs, resources\}
 #
 # COEXISTENCE (field-found 2026-08-31): another Ultralight-based UI host ships
 # the same Ultralight module names, and the Windows loader binds imports
@@ -207,7 +207,10 @@ if ((Get-Item $dll).LastWriteTime -lt $script:BuildStartTime) {
 # Renaming Ultralight's DLLs and rewriting their module-name strings is done
 # with the written permission of Ultralight, Inc. That permission is the author's:
 # other mods bundle Magelight's files as shipped and never rename or patch Ultralight's DLLs.
-$stage = Join-Path $buildDir "stage\SKSE\Plugins"
+# A stage reused from a Skyrim build must not carry its SKSE folder or its AS2 movie into a Fallout 4 install.
+Remove-Item (Join-Path $buildDir "stage\SKSE") -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item (Join-Path $buildDir "stage\Interface") -Recurse -Force -ErrorAction SilentlyContinue
+$stage = Join-Path $buildDir "stage\F4SE\Plugins"
 $rtDir = Join-Path $stage "Magelight"
 New-Item -ItemType Directory -Path $rtDir -Force | Out-Null
 # AppCore is compiled out (its font loader is built into Magelight.dll): a stage reused from an older build must
@@ -251,7 +254,7 @@ function Patch-ModuleNames([string]$path) {
 Copy-Item $dll -Destination $stage -Force
 Patch-ModuleNames (Join-Path $stage "Magelight.dll")
 
-# The GPU backend rides in the runtime dir (NOT the SKSE plugins root, so SKSE
+# The GPU backend rides in the runtime dir (NOT the F4SE plugins root, so F4SE
 # never tries to load it as a plugin); its Ultralight import names get the
 # same namespacing patch.
 $gpuDll = Join-Path $buildDir "MagelightGPU.dll"
@@ -298,23 +301,25 @@ $assetSrc = Join-Path $PSScriptRoot "assets"
 if (Test-Path $assetSrc) {
     Copy-Item (Join-Path $assetSrc "*") -Destination $rtDir -Recurse -Force
 }
-# The engine menu's blank Scaleform movie -> Data\Interface.
-$ifaceSrc = Join-Path $PSScriptRoot "interface"
-if (Test-Path $ifaceSrc) {
-    $ifaceDst = Join-Path $buildDir "stage\Interface"
-    New-Item -ItemType Directory -Path $ifaceDst -Force | Out-Null
-    Copy-Item (Join-Path $ifaceSrc "*") -Destination $ifaceDst -Recurse -Force
-}
+# The engine menu's blank Scaleform movie -> Data\Interface: interface\ holds Skyrim's ActionScript 2 movie, which
+# Fallout 4 cannot load. Phase 3 builds the ActionScript 3 one (docs/FO4_RESEARCH.md 0.4); until then none is staged
+# and UI mode runs without an engine menu.
 
 Write-Host ""
 Write-Host "BUILD OK" -ForegroundColor Green
 Write-Host ("  DLL:   " + $dll + "  (" + (Get-Item $dll).LastWriteTime + ")")
-# Papyrus tier: compile papyrus\Magelight.psc -> stage\Scripts\Magelight.pex (+ source).
-# The game folder comes from MAGELIGHT_SKYRIM_DIR, else from Steam's own list of
-# library folders (registry + libraryfolders.vdf) - first hit wins.
+# Papyrus tier: compile papyrus\Magelight.psc -> stage\Scripts\Magelight.pex (+ source) with Fallout 4's own compiler
+# (the Creation Kit's). The game folder comes from MAGELIGHT_FO4_DIR, else the game's registry key, else Steam's list
+# of library folders - first hit wins. The base sources (Data\Scripts\Source\Base\Base.zip) are extracted once into the
+# build directory, never into the game folder. Phase 7 makes the script Fallout 4's (no ModEvents there); until then a
+# failed compile only warns.
 $pcExe = $null
 $gameDirs = @()
-if ($env:MAGELIGHT_SKYRIM_DIR) { $gameDirs += $env:MAGELIGHT_SKYRIM_DIR }
+if ($env:MAGELIGHT_FO4_DIR) { $gameDirs += $env:MAGELIGHT_FO4_DIR }
+try {
+    $regDir = (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Bethesda Softworks\Fallout4' -ErrorAction Stop).'installed path'
+    if ($regDir) { $gameDirs += $regDir }
+} catch { }
 $steamRoots = @("C:\Program Files (x86)\Steam")
 try {
     $steamPath = (Get-ItemProperty -Path "HKCU:\Software\Valve\Steam" -Name SteamPath -ErrorAction Stop).SteamPath
@@ -328,40 +333,52 @@ foreach ($steamRoot in $steamRoots) {
     $vdf = Join-Path $steamRoot "steamapps\libraryfolders.vdf"
     if (Test-Path -LiteralPath $vdf) {
         foreach ($m in (Select-String -LiteralPath $vdf -Pattern '"path"\s+"([^"]+)"' -AllMatches).Matches) {
-            $libs += $m.Groups[1].Value.Replace('\\', '\')
+            $libs += $m.Groups[1].Value.Replace('\', '\')
         }
     }
     foreach ($lib in $libs) {
-        if (Test-Path -LiteralPath $lib) { $gameDirs += (Join-Path $lib "steamapps\common\Skyrim Special Edition") }
+        if (Test-Path -LiteralPath $lib) { $gameDirs += (Join-Path $lib "steamapps\common\Fallout 4") }
     }
 }
+$pcZip = $null
 foreach ($cand in $gameDirs) {
     if (-not (Test-Path -LiteralPath $cand)) { continue }
-    if (Test-Path (Join-Path $cand "Papyrus Compiler\PapyrusCompiler.exe")) {
-        $pcDir = Join-Path $cand "Papyrus Compiler"
-        $pcSrc = Join-Path $cand "Data\Source\Scripts"
-        $pcExe = Join-Path $pcDir "PapyrusCompiler.exe"
-        break
-    }
+    $exe = Join-Path $cand "Papyrus Compiler\PapyrusCompiler.exe"
+    $zip = Join-Path $cand "Data\Scripts\Source\Base\Base.zip"
+    if ((Test-Path -LiteralPath $exe) -and (Test-Path -LiteralPath $zip)) { $pcExe = $exe; $pcZip = $zip; break }
 }
-if (-not $pcExe) { $pcExe = "C:\__no_papyrus_compiler__" }
-if (Test-Path $pcExe) {
+if ($pcExe) {
+    $pcBase = Join-Path $buildDir "papyrus-base"
+    if (-not (Test-Path (Join-Path $pcBase "Institute_Papyrus_Flags.flg"))) {
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        Remove-Item $pcBase -Recurse -Force -ErrorAction SilentlyContinue
+        [IO.Compression.ZipFile]::ExtractToDirectory($pcZip, $pcBase)
+    }
     $pexDir = Join-Path $buildDir "stage\Scripts"
-    $pscDir = Join-Path $buildDir "stage\Source\Scripts"
+    $pscDir = Join-Path $buildDir "stage\Scripts\Source\User"
+    Remove-Item (Join-Path $buildDir "stage\Source") -Recurse -Force -ErrorAction SilentlyContinue   # Skyrim's layout
     New-Item -ItemType Directory -Path $pexDir, $pscDir -Force | Out-Null
     $psc = Join-Path $PSScriptRoot "papyrus\Magelight.psc"
-    & $pcExe $psc "-f=$pcSrc\TESV_Papyrus_Flags.flg" "-i=$PSScriptRoot\papyrus;$pcSrc" "-o=$pexDir" | Out-Null
-    if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $pexDir "Magelight.pex"))) { throw "Papyrus compile failed: $psc" }
-    Copy-Item $psc -Destination $pscDir -Force
-    Write-Host "  Papyrus: Magelight.pex compiled"
+    $pcLog = Join-Path $buildDir "papyrus_output.log"
+    # Fallout 4's compiler takes the script's object name and finds it on the import path (a file path names the
+    # object by its folders). Its stderr goes through cmd: under ErrorActionPreference Stop a native command's stderr
+    # is a terminating error in PowerShell 5.1.
+    cmd /c "`"$pcExe`" Magelight -f=Institute_Papyrus_Flags.flg `"-i=$PSScriptRoot\papyrus;$pcBase`" `"-o=$pexDir`" > `"$pcLog`" 2>&1"
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $pexDir "Magelight.pex"))) {
+        Remove-Item (Join-Path $pexDir "Magelight.pex") -Force -ErrorAction SilentlyContinue
+        Write-Warning "Papyrus: Magelight.psc does not compile for Fallout 4 yet (Phase 7; see $pcLog) - Magelight.pex NOT staged"
+    } else {
+        Copy-Item $psc -Destination $pscDir -Force
+        Write-Host "  Papyrus: Magelight.pex compiled"
+    }
 } else {
-    Write-Warning "Papyrus compiler not found - Magelight.pex NOT staged"
+    Write-Warning "Fallout 4 Papyrus compiler (Creation Kit) not found - Magelight.pex NOT staged"
 }
 # License texts -> runtime dir\license (NOTICES.txt names each file; the Ultralight EULA
 # requires its own text to travel with the runtime). Recreated each run: a reused stage must
 # not keep a text this build no longer ships. The zlib text of the SDK platform code
 # (MagelightGPU.dll, the font loader) is in THIRD_PARTY_LICENSES.txt.
-$licDst = Join-Path $buildDir "stage\SKSE\Plugins\Magelight\license"
+$licDst = Join-Path $buildDir "stage\F4SE\Plugins\Magelight\license"
 Remove-Item $licDst -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Path $licDst -Force | Out-Null
 Copy-Item (Join-Path $PSScriptRoot "LICENSE") -Destination (Join-Path $licDst "LICENSE.txt") -Force
@@ -376,7 +393,7 @@ if (Test-Path $ulLic) {
 # Web Inspector assets (SDK inspector\) -> runtime dir; used only with Magelight.json devMode.
 $inspSrc = Join-Path $PSScriptRoot "extern\ultralight\inspector"
 if (Test-Path $inspSrc) {
-    $inspDst = Join-Path $buildDir "stage\SKSE\Plugins\Magelight\inspector"
+    $inspDst = Join-Path $buildDir "stage\F4SE\Plugins\Magelight\inspector"
     if (Test-Path $inspDst) { Remove-Item $inspDst -Recurse -Force }
     Copy-Item $inspSrc -Destination $inspDst -Recurse -Force
     Write-Host "  Inspector assets staged"

@@ -11,7 +11,7 @@
 #   4b. MagelightGPU.dll exports every MgGpu_* function the host resolves (the optional ones too: a stage
 #      built from a stale driver would silently lose MSAA or images, since the host treats them as absent).
 #   5. (optional) api/MagelightUI_API.h is byte-identical to SeverActions' vendored copy.
-#   6. The host DLL loads alone, with the runtime out of reach (every runtime import is delay-loaded and SKSE loads
+#   6. The host DLL loads alone, with the runtime out of reach (every runtime import is delay-loaded and F4SE loads
 #      the plugin before PreloadRuntime can run): a static whose constructor calls into Ultralight fails it. A
 #      process that loaded it that way also exits cleanly: a static whose destructor does fails that. And a view
 #      registers there (v1 CreateView), as consumers do on a host whose runtime did not load: a view record that
@@ -33,8 +33,8 @@ function Fail($msg) { Write-Host "FAIL  $msg" -ForegroundColor Red; $script:fail
 function Pass($msg) { Write-Host "ok    $msg" }
 
 Write-Host "stage: $Stage"
-$plug = Join-Path $Stage "SKSE\Plugins\Magelight"
-$hostDll = Join-Path $Stage "SKSE\Plugins\Magelight.dll"
+$plug = Join-Path $Stage "F4SE\Plugins\Magelight"
+$hostDll = Join-Path $Stage "F4SE\Plugins\Magelight.dll"
 
 # 1. runtime names
 $expected = @("Magelight1.dll", "Magelight1Core.dll", "MgWCore.dll", "MagelightGPU.dll")
@@ -69,13 +69,14 @@ foreach ($d in $dlls) {
 }
 
 # 3. required files
+#    Fallout 4 port: the focus menu's movie (ActionScript 3, Phase 3) and Magelight.pex (Phase 7) are not built yet;
+#    each joins the list again with its phase (docs/FO4_SEAM.md).
 $required = @($hostDll, (Join-Path $plug "resources\icudt67l.dat"), (Join-Path $plug "resources\cacert.pem"),
-              (Join-Path $Stage "Interface\magelightfocus.swf"),
               (Join-Path $plug "license\EULA.txt"), (Join-Path $plug "license\NOTICES.txt"),
               (Join-Path $plug "license\LICENSE.txt"),
               (Join-Path $plug "license\THIRD_PARTY_LICENSES.txt"), (Join-Path $plug "license\Ultralight-NOTICES.md"),
               (Join-Path $plug "license\Ultralight-LICENSE.txt"))
-if (-not $NoPex) { $required += Join-Path $Stage "Scripts\Magelight.pex" }
+$NoPex = $true
 foreach ($f in $required) {
     if (Test-Path $f) { Pass ("present: " + ($f.Substring($Stage.Length + 1))) } else { Fail "missing: $f" }
 }

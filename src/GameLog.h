@@ -4,6 +4,6 @@
 // headers from (they must come before windows.h). Every host file logs through MgLog::info / warn / error, never
 // the extender's namespace directly, so the switch between games changes this file only. Not "Log":
 // MagelightFonts.cpp has a member of that name.
-#include <SKSE/SKSE.h>
+#include <F4SE/F4SE.h>
 
-namespace MgLog = SKSE::log;
+namespace MgLog = F4SE::log;

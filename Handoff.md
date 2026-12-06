@@ -5,8 +5,8 @@ spike found). The project rules are in `CLAUDE.md`.
 
 ## Where we are
 
-**Phase 0 (research spikes) is done: 0.1 to 0.8. Phase 1 is under way: step 1.4's seam is done; the switch to
-Fallout 4 (1.1 to 1.3, 1.5, and `GameFO4.cpp`) is next.**
+**Phase 0 (research spikes) is done: 0.1 to 0.8. Phase 1: the seam (1.4) and the switch to Fallout 4 are built;
+the in-game exit check (the plugin loads, logs, preloads the runtime and stays inert) is waiting on the user's run.**
 
 ### Phase 1 progress
 
@@ -18,10 +18,15 @@ Fallout 4 (1.1 to 1.3, 1.5, and `GameFO4.cpp`) is next.**
   `tools/check_stage.ps1`. Not run in Skyrim (no Skyrim test here), and it does not need to be: GameFO4.cpp replaces it.
 - **Per-game files:** `main.cpp`, `MagelightPapyrus.cpp`, `MagelightSound.cpp`, `GameLog.h`, `cmake/PCH.h`,
   `GameSkyrim.cpp`.
-- **Next:** `GameFO4.cpp` (real: tasks, IsVR false, the swapchain, HUD message, menu queries; stubs for the rest,
-  each logging once), the F4SE `main.cpp`, stub Papyrus and sound files, the port in `vcpkg.json` / `cmake/PCH.h`,
-  `MG_VR OFF` in CMake, `build.ps1` / `check_stage.ps1` / `package.ps1` staging `F4SE\Plugins`. Then Phase 1's
-  exit: the plugin loads in Fallout 4, writes `Magelight.log`, `PreloadRuntime` succeeds, and it stays inert.
+- **The switch (done, built, `check_stage.ps1` passes):** the build is Fallout 4's now (CommonLibF4 port in
+  `vcpkg.json`, PCH = `F4SE/F4SE.h` + `REL/REL.h`). Built instead of the Skyrim files, which stay in the tree unbuilt
+  for upstream merges: `src/MainFO4.cpp` (F4SE entry, AE 1.11.240 only, log `My Games\Fallout4\F4SE\Magelight.log`),
+  `src/GameFO4.cpp` (real: tasks, IsVR false, `ExtenderFolder` "F4SE"; everything else answers "not available" and
+  logs once which phase brings it; `SwapChain()` is null, so no Present hook), `MagelightPapyrusFO4.cpp` and
+  `MagelightSoundFO4.cpp` (stubs, Phase 7), `MagelightVRStub.cpp` (dormant). `build.ps1` stages `F4SE\Plugins`, no
+  `Interface\` (the AS3 movie is Phase 3), and runs Fallout 4's Papyrus compiler, which refuses the script until
+  Phase 7 flags it `Native` (a warning). `check_stage.ps1` defers the movie and the .pex.
+- **Next:** the user's in-game run of the inert plugin, then Phase 2 (the renderer through RendererData 2704429).
 - **A baseline Skyrim build** lives in `C:\mgl` (vcpkg packages cached; a rebuild takes a few minutes).
 
 | Spike | Status | Result in one line |
@@ -88,7 +93,8 @@ Fallout 4 (1.1 to 1.3, 1.5, and `GameFO4.cpp`) is next.**
 
 ## Deployed right now
 
-`MgSpike08.dll` (0.8) is in the spikes mod: F7 plays sounds, F8 shows HUD messages, F11 raises the text-entry count. Remove it before Phase 1 testing.
+The Phase 1 build (Magelight.dll 1.10.0 + the runtime under `F4SE\Plugins\Magelight`) is in the MO2 mod
+"Magelight FO4 Spikes", recreated 2026-12-05 (the user had removed it; MgSpike08.dll is gone with it).
 
 ## More tools
 

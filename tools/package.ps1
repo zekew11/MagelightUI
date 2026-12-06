@@ -9,7 +9,7 @@
 # MagelightUI-<ver>-pdb.zip symbols archive lands beside the zips (keep it with
 # the release, never ship it to players). The full checklist: RELEASING.md.
 #
-# Every zip is a plain Data-root layout (SKSE\, Scripts\, ... at the top), so a
+# Every zip is a plain Data-root layout (F4SE\, Scripts\, ... at the top), so a
 # mod manager installs it with no installer and no choices:
 #   MagelightUI-<ver>.zip           the runtime: what a player needs to run mods that use
 #                                   Magelight, and nothing else. The licence folder is part
@@ -17,7 +17,7 @@
 #   MagelightUI-<ver>-DevTools.zip  the WebKit Web Inspector and the host's dev pages
 #                                   (views\probe, views\app, views\*.html), for mod authors.
 #   MagelightUI-<ver>-Examples.zip  Magelight\<ModId>\ (the example mods), for mod authors.
-# The runtime zip's SKSE\, Interface\ and Scripts\ are also what another mod bundles
+# The runtime zip's F4SE\, Interface\ and Scripts\ are also what another mod bundles
 # (docs/DISTRIBUTION.md).
 #
 # Zip entries are written with '/' separators through System.IO.Compression.
@@ -33,12 +33,12 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
 if (-not $Out) { $Out = Join-Path $root "dist" }
 
-$dll = Join-Path $Stage "SKSE\Plugins\Magelight.dll"
+$dll = Join-Path $Stage "F4SE\Plugins\Magelight.dll"
 if (-not (Test-Path $dll)) { throw "stage not found - run build.ps1 first ($Stage)" }
 
 # PROVENANCE. The stage is a shared build output: it holds whichever branch
 # built last. Say what is being zipped, and refuse a version mismatch - the
-# FileVersion resource and SKSEPlugin_Version both come from CMake's VERSION.
+# FileVersion resource and F4SEPlugin_Version both come from CMake's VERSION.
 $dllVer = (Get-Item $dll).VersionInfo.FileVersion
 $dllWhen = (Get-Item $dll).LastWriteTime
 Write-Host ("staged Magelight.dll ({2}): v{0} built {1:yyyy-MM-dd HH:mm}" -f $dllVer, $dllWhen, $Stage)
@@ -61,14 +61,14 @@ New-Item -ItemType Directory -Path $runtime, $dev, $ex -Force | Out-Null
 
 # Runtime = the stage; the dev tools and the examples are moved out of it.
 Copy-Item (Join-Path $Stage "*") -Destination $runtime -Recurse -Force
-$plug  = Join-Path $runtime "SKSE\Plugins\Magelight"
+$plug  = Join-Path $runtime "F4SE\Plugins\Magelight"
 $insp  = Join-Path $plug "inspector"
 $views = Join-Path $plug "views"
 $exSrc = Join-Path $runtime "Magelight"
 
-$devViews = Join-Path $dev "SKSE\Plugins\Magelight\views"
+$devViews = Join-Path $dev "F4SE\Plugins\Magelight\views"
 New-Item -ItemType Directory -Path $devViews -Force | Out-Null
-if (Test-Path $insp) { Move-Item $insp -Destination (Join-Path $dev "SKSE\Plugins\Magelight\inspector") }
+if (Test-Path $insp) { Move-Item $insp -Destination (Join-Path $dev "F4SE\Plugins\Magelight\inspector") }
 else { Write-Warning "no inspector in the stage - the DevTools zip will have no Web Inspector" }
 # The host's test pages (Magelight.json demoViews / imageProbe) are dev
 # surfaces, not something every player installs: they go with the tools.
@@ -81,9 +81,9 @@ if (Test-Path $exSrc) { Move-Item $exSrc -Destination (Join-Path $ex "Magelight"
 else { Write-Warning "no examples in the stage (build.ps1 -Examples) - the Examples zip will be empty" }
 
 # What the runtime zip must still hold once the tools are out of it.
-foreach ($must in @("SKSE\Plugins\Magelight\license\EULA.txt", "SKSE\Plugins\Magelight\views\keyboard\index.html",
-                    "SKSE\Plugins\Magelight\views\gate\index.html", "SKSE\Plugins\Magelight\resources\icudt67l.dat",
-                    "SKSE\Plugins\Magelight\MgWCore.dll", "Scripts\Magelight.pex", "Interface\magelightfocus.swf")) {
+foreach ($must in @("F4SE\Plugins\Magelight\license\EULA.txt", "F4SE\Plugins\Magelight\views\keyboard\index.html",
+                    "F4SE\Plugins\Magelight\views\gate\index.html", "F4SE\Plugins\Magelight\resources\icudt67l.dat",
+                    "F4SE\Plugins\Magelight\MgWCore.dll")) {   # Scripts\Magelight.pex comes with Phase 7, the AS3 movie in Interface\ with Phase 3
     if (-not (Test-Path (Join-Path $runtime $must))) { throw "runtime zip is missing $must - the stage is incomplete" }
 }
 

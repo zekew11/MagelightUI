@@ -21,24 +21,21 @@ if(CMAKE_BUILD_TYPE STREQUAL "Release")
     set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)
 endif()
 
-# CommonLibSSE-NG from the pinned overlay port (ports/commonlibsse-ng). Its
-# exported target re-exports DirectXTK / DirectXMath / fmt / spdlog as interface
-# dependencies, so each must be findable here; rapidcsv rides in vcpkg.json for
-# the port's internal sources. Built without xbyak (SKSE_SUPPORT_XBYAK off):
-# Magelight's only trampoline use, write_call, does not need it.
+# CommonLibF4 (alandtse 15f504ea, MIT) from the pinned overlay port (ports/commonlibf4, PortingPlan.md D2). The
+# host uses its F4SE and REL layers; every game address lives in the seam (src/GameFO4.cpp) with its AE id.
 find_package(directxtk CONFIG REQUIRED)
 find_package(directxmath CONFIG REQUIRED)
 find_package(fmt CONFIG REQUIRED)
 find_package(minhook CONFIG REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
 find_package(spdlog CONFIG REQUIRED)
-find_package(CommonLibSSE CONFIG REQUIRED)
+find_package(CommonLibF4 CONFIG REQUIRED)
 
 set(PLUGIN_NAME "${PROJECT_NAME}")
 set(PLUGIN_AUTHOR "Severause")
 set(PLUGIN_VERSION "${PROJECT_VERSION}")
 
-set(RC_DESCRIPTION "${PLUGIN_NAME} SKSE Plugin")
+set(RC_DESCRIPTION "${PLUGIN_NAME} F4SE Plugin")
 configure_file(
     ${CMAKE_CURRENT_SOURCE_DIR}/cmake/version.rc.in
     ${CMAKE_CURRENT_BINARY_DIR}/version.rc
@@ -63,23 +60,19 @@ if(NOT EXISTS "${ULTRALIGHT_DIR}/include/Ultralight/Ultralight.h")
 endif()
 
 add_library(${PROJECT_NAME} SHARED
-    src/main.cpp
-    src/GameSkyrim.cpp           # the game seam (src/Game.h, docs/FO4_SEAM.md); GameFO4.cpp replaces it
+    # Fallout 4. The Skyrim originals stay in the tree unbuilt, so upstream changes still merge: main.cpp,
+    # GameSkyrim.cpp, MagelightPapyrus.cpp, MagelightSound.cpp and src/MagelightVR/ (docs/FO4_SEAM.md).
+    src/MainFO4.cpp
+    src/GameFO4.cpp              # the game seam (src/Game.h)
     src/Magelight.cpp
     src/MagelightApiExport.cpp
     src/MagelightApi4.cpp
     src/MagelightManifest.cpp
-    src/MagelightSound.cpp       # host-played UI sounds
+    src/MagelightSoundFO4.cpp    # host-played UI sounds
     src/MagelightDevWatch.cpp
-    src/MagelightPapyrus.cpp
-    # Skyrim VR presenter (docs/VR_PRESENTER.md; shared state in src/MagelightVR/State.h);
-    # runtime-gated, no openvr link
-    src/MagelightVR/Runtime.cpp
-    src/MagelightVR/Overlays.cpp
-    src/MagelightVR/Laser.cpp
-    src/MagelightVR/Input.cpp
-    src/MagelightVR/Bindings.cpp
-    src/MagelightVR/Lifecycle.cpp
+    src/MagelightPapyrusFO4.cpp
+    # The VR presenter is Skyrim VR's (D3: Fallout 4 VR is Phase 11): its interface answers dormant.
+    src/MagelightVRStub.cpp
     src/MagelightFonts.cpp       # the font loader whose last resort always loads
     src/MagelightSysInfo.cpp     # game, Windows, CPU and GPU lines at the top of the log
     src/MagelightFonts.rc        # the bundled fallback font (src/fonts/DejaVuSans.ttf)
@@ -125,7 +118,7 @@ set_source_files_properties(${MAGELIGHT_PLATFORM_SOURCES} PROPERTIES
 target_link_directories(${PROJECT_NAME} PRIVATE ${ULTRALIGHT_DIR}/lib)
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
-    CommonLibSSE::CommonLibSSE
+    CommonLibF4::CommonLibF4
     minhook::minhook
     nlohmann_json::nlohmann_json
     Ultralight
@@ -140,7 +133,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
     delayimp
 )
 
-# The Ultralight runtime DLLs live in Data/SKSE/Plugins/Magelight/, NOT next to
+# The Ultralight runtime DLLs live in Data/F4SE/Plugins/Magelight/, NOT next to
 # the game exe — the loader would fail our import table at plugin-load time.
 # Delay-load all three; Magelight::PreloadRuntime() LoadLibrary's them from the
 # right directory before any Ultralight symbol is touched, and the delay-load
@@ -175,7 +168,7 @@ endif()
 set_target_properties(${PROJECT_NAME} PROPERTIES
     OUTPUT_NAME "${PLUGIN_NAME}"
     PREFIX ""
-    # Static CRT to match CommonLibSSE's x64-windows-static build (the LNK2038
+    # Static CRT to match CommonLibF4's x64-windows-static build (the LNK2038
     # RuntimeLibrary mismatch otherwise). The Ultralight .libs are IMPORT libs
     # (pure thunks, CRT-agnostic), so /MT is safe alongside them.
     MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"

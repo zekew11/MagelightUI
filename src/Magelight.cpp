@@ -5236,7 +5236,7 @@ namespace Magelight {
         s_mainThreadId = GetCurrentThreadId();
         MgLog::info("Magelight: main thread {}", s_mainThreadId);
 
-        s_runtimeDir = GameRoot() / L"Data" / L"SKSE" / L"Plugins" / L"Magelight";
+        s_runtimeDir = GameRoot() / L"Data" / Game::ExtenderFolder() / L"Plugins" / L"Magelight";
         // NAMESPACED runtime (coexistence with other Ultralight-based UI mods,
         // field-found 2026-08-31): another such host can ship the same four
         // Ultralight module names, and Windows binds imports by BASE NAME —

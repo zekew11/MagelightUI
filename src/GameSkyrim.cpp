@@ -25,6 +25,8 @@ namespace Magelight::Game
 
     bool IsVR() noexcept { return REL::Module::IsVR(); }
 
+    const wchar_t* ExtenderFolder() noexcept { return L"SKSE"; }
+
     IDXGISwapChain* SwapChain() noexcept
     {
         auto* data = RE::BSGraphics::Renderer::GetRendererDataSingleton();

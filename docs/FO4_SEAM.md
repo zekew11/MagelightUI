@@ -18,7 +18,8 @@ upstream stays small. Delete this file when Phase 1 is done; its design notes go
   into `GameHost` calls and hold no host policy.
 - **`src/GameSkyrim.cpp`** (temporary scaffold): the same interface over CommonLibSSE-NG, filled first, so each
   step of moving the host behind the seam is compiled, and run in Skyrim if needed, before Fallout 4 replaces it.
-  Deleted when the switch to Fallout 4 is made (D4: no single binary for both games).
+  Not built since the switch to Fallout 4 (D4: no single binary for both games); kept in the tree, with `main.cpp`,
+  `MagelightPapyrus.cpp`, `MagelightSound.cpp` and `src/MagelightVR/`, so upstream changes still merge.
 - **Logging** goes through `MgLog::info / warn / error` (`src/GameLog.h`, a namespace alias of the extender's logger; not `Log`, which `MagelightFonts.cpp` uses),
   so the 519 `SKSE::log::` calls changed by a mechanical rename (done, step 1).
 - **Papyrus** stays a per-game file (`MagelightPapyrus.cpp`): its natives are engine-typed by nature. Phase 1 builds
