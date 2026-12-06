@@ -7,7 +7,8 @@
 # to vswhere on some machines; standalone vcpkg only).
 #
 # -Deploy copies the DLL (and PDB) into the MO2 mod "Magelight FO4 Spikes" of the Fallout 4
-# instance (MG_MO2_MODS overrides the mods folder), as F4SE\Plugins\<dll>. Refused while
+# instance (MG_MO2_MODS overrides the mods folder), as F4SE\Plugins\<dll>, and the spike's data\
+# folder, if any, to the mod's root. Refused while
 # Fallout4.exe runs. Enable the mod in MO2 once; launch F4SE through MO2.
 
 param(
@@ -76,5 +77,11 @@ if ($Deploy) {
     Copy-Item $dll.FullName $dest -Force
     $pdb = [IO.Path]::ChangeExtension($dll.FullName, '.pdb')
     if (Test-Path $pdb) { Copy-Item $pdb $dest -Force }
+    # A spike's data\ folder (e.g. Interface\*.swf) goes to the mod's root, as Data\ sees it.
+    $data = Join-Path $src 'data'
+    if (Test-Path $data) {
+        Copy-Item (Join-Path $data '*') (Join-Path $mods 'Magelight FO4 Spikes') -Recurse -Force
+        Write-Host "deployed data\ to $(Join-Path $mods 'Magelight FO4 Spikes')" -ForegroundColor Green
+    }
     Write-Host "deployed to $dest" -ForegroundColor Green
 }

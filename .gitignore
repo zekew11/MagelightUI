@@ -34,3 +34,4 @@ tools/desktop-harness/*.exe
 
 # Ultralight logs the offline tools write into their working folder
 /*_ul.log
+__pycache__/
