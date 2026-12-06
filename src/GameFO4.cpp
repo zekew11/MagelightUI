@@ -1221,9 +1221,14 @@ namespace Magelight::Game
         // Takes an event out of the chain. The queue's head is handed to every receiver by value, so a head cannot be
         // unlinked for the receivers after this one: it is neutralized instead (a button neither down nor up, a move of
         // nothing), which every handler reads as no input.
+        // A swallowed event's type becomes kNone (7) as well, which no handler reads as a button: a head zeroed to
+        // value 0 / held 0 still opened the Pause Menu (2026-12-05), and a zeroed release still closed it.
+        constexpr std::uint32_t kEvNone = 7;
+
         void DropEvent(std::uintptr_t prev, std::uintptr_t ev, std::uintptr_t next, std::uint32_t type) noexcept
         {
             __try {
+                *reinterpret_cast<std::uint32_t*>(ev + kEvType) = kEvNone;
                 if (prev) {
                     *reinterpret_cast<std::uintptr_t*>(prev + kEvNext) = next;
                 } else if (type == kEvButton) {
@@ -1289,8 +1294,15 @@ namespace Magelight::Game
                     RawEvent r;
                     if (!ReadEvent(ev, r)) break;
                     TraceAfterUnmute(stage, r);
-                    if ((stage == GameHost::InputStage::kPad && SwallowAfterUnmute(r)) ||
-                        GameHost::OnInputEvent(stage, Translate(r)))
+                    const bool swallow = stage == GameHost::InputStage::kPad && SwallowAfterUnmute(r);
+                    if (swallow) {
+                        static std::atomic<int> s_left{ 30 };
+                        if (s_left.fetch_sub(1) > 0)
+                            MgLog::info("Magelight: after UI mode: vk 0x{:02X} {} - {} (queue {:p})", r.id,
+                                        r.value != 0.0f ? "press" : "release", prev ? "unlinked" : "the queue's head, typed none",
+                                        static_cast<const void*>(head));
+                    }
+                    if (swallow || GameHost::OnInputEvent(stage, Translate(r)))
                         DropEvent(prev, ev, r.next, r.type);
                     else prev = ev;
                     ev = r.next;
