@@ -11,7 +11,22 @@ page thread on (async GPU), off (the fiber) and with `forceCpu`; the log is clea
 (Phase 3), as the exit's split allowed.
 **Phase 3 (UI mode, menus and cursor) is done** (2026-12-06): every exit item ran in game but a menu opened by a
 script over an open page, which cannot be made by hand while the keyboard is muted. See "Phase 3 (done)" below.
-Next: Phase 4 (keyboard, text and IME); much of its keyboard mute is already in (Phase 3 pulled it forward).
+**Phase 4 (keyboard, text and IME) is done** (2026-12-06), with the Japanese IME not run (no IME installed; the
+user chose to skip it). See "Phase 4 (done)" below. Next: Phase 5 (gamepad).
+
+### Phase 4 (done 2026-12-06)
+
+- The keyboard mute, the window path and the closing key came in Phase 3 (see below).
+- `TextEntryCount` / `SetTextEntry`: ControlMap (4799307) byte `+0x140`, moved as SetTextEntryMode does (no AE id;
+  0.8). The host raises it for the whole of UI mode; on Fallout 4 that also stops the game's keyboard controls.
+- The polled-keys rule (`Input::IsForeignPluginPath`) takes `F4SE\Plugins` as well as `SKSE\Plugins`, outside the
+  `Magelight\` runtime folder. `tools/input-test` was not re-run for it.
+- Run 2026-12-06: typing in the F7 panel reached nothing in the game; Tab, `~`, F5, F9 and Home (AAF's default key)
+  stayed out; Ctrl+A, Shift selection, copy and paste and capitals worked; all came back after the close. Home with
+  no page open is the example drawer's own binding, which takes it from AAF (`Magelight.json` `hotkeys` rebinds it).
+- Not run: the Japanese IME (the exit's last item; the IME code is game-agnostic but for SimpleIME's detection,
+  which is Skyrim's and does nothing here), a plugin's polled read hidden (no polled-key line in the log: nothing
+  polled during UI mode), Papyrus `OnKeyDown` (the Papyrus tier is Phase 7).
 
 ### Phase 3 (done 2026-12-06)
 
