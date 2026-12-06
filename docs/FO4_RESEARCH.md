@@ -696,3 +696,19 @@ Route A as recommended, with the callback signature the user chose, `Function On
 - **Compiling a receiver** needs F4SE's `ScriptObject.psc` (`RegisterForExternalEvent`) on the import path: F4SE's
   archive ships it in `Data\Scripts\Source\User`, and an ianpatt/f4se clone holds it as `scripts\vanilla` plus
   `scripts\modified`, joined (`compile.ps1`).
+
+## 8.1 The engine's end of frame (Phase 8, 2026-12-06)
+
+Found by disassembly of AE 1.11.240 (`spikes/fo4/tools/disasm.py`, a scan for `call [reg+0x40]` after a load of
+RendererData, id 2704429): **`BSGraphics::Renderer::Present(Renderer*)`, id 2276834 (`+0x1818550`)**. It returns at
+once when the Renderer's first byte (`skipNextPresent`, CommonLibF4's layout) is set; else it takes the current
+window (id 2704431) +0x18, the swapchain, and calls its Present (vtable +0x40) with RendererData's
+`presentInterval` (+0x40) and the flags in id 2704674, again while it returns `DXGI_ERROR_WAS_STILL_DRAWING`
+(`0x887A000A`). Our Present hook's caller is `Fallout4.exe+0x181859F`, inside it. Five direct callers (ids 2205297,
+2227631, 2228907, 2228913, 2300585), the main loop and the loading screens among them. Prologue
+`40 53 48 83 EC 20 48 8B D9 B9 01 00 00 00`.
+
+The host hooks its entry (MinHook) for engine mode. Run in game: at the entry the back buffer (format 28) is bound,
+but for one frame as the Pip-Boy opens the scene's `R11G11B10_FLOAT` target (format 26) is, as 0.6 saw in
+PostDisplay; engine mode draws into the framebuffer then. The framebuffer target is `renderWindow[0]
+.swapChainRenderTarget.rtView` (RendererData +0x58+0x20+0x10), the back buffer's own view.

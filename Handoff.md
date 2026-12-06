@@ -16,7 +16,35 @@ spike found). The project rules are in `CLAUDE.md`.
 | 6 main-menu and loading-screen pages | done 2026-12-06 |
 | 7 Papyrus, manifest, sounds and messages | done 2026-12-06 |
 | D7 events to Papyrus | done 2026-12-06 (F4SE external events) |
-| **8 composite modes and compatibility** | **next** |
+| 8 composite modes and compatibility | done 2026-12-06 (ENB, ReShade, upscalers, frame generation, Smooth Motion, overlays: untested, listed so) |
+| **9 hardening and tests** | **next** |
+
+### Phase 8 (done 2026-12-06)
+
+Commits `8309c83`, `22581e2` and the docs after them. Built:
+- `Game::InstallEngineEndHook`: a MinHook detour on `BSGraphics::Renderer::Present` (AE id 2276834, found by our
+  disassembly (docs/FO4_RESEARCH.md 8.1): the engine's call to the swapchain's Present with `presentInterval`, retried on
+  WAS_STILL_DRAWING; `Renderer` +0 is `skipNextPresent`; five callers), after a 14-byte prologue check; it calls
+  `OnEngineFrameEnd` before the original.
+- `Game::FramebufferRtv`: window 0's `swapChainRenderTarget.rtView` (RendererData +0x58+0x20+0x10), checked.
+- `UiPassCompositeImpl`: a bound `R11G11B10_FLOAT` target (the scene, bound for a frame as the Pip-Boy opens) gets
+  nothing in the UI pass, and the framebuffer in engine mode; engine mode with nothing bound uses the framebuffer.
+
+Run in game, five launches, all passed (the matrix is `docs/TROUBLESHOOTING.md`'s Fallout 4 section):
+1. `composite` `ui`: the carrier's UI pass drew into the 3440x1440 back buffer (format 28).
+2. `composite` `engine`: drawn after every menu; save, Main Menu, load clean. A one-frame badge flicker as the
+   Pip-Boy opened (the format 26 target bound at the end of frame) is fixed (`22581e2`, re-run: none).
+3. `auto` (draws at Present), exclusive fullscreen, alt-tab; the demo's new `Throw` (a thrown and an uncaught page
+   error): logged, the page answers on. Steam overlay / RTSS: the user did not say.
+4. Borderless window (the game kept 3440x1440) with `pageThread` false (the fiber). One `Windows' own cursor shows
+   over the game` line, probably the alt-tab return; nothing seen.
+5. Exclusive fullscreen 2560x1080 with `pageThread` false and `ulFiberMB` 0 (the game's stack): Buffout 4 AE and
+   CrashLoggerAE were both loaded and the main thread had **no stack guarantee** (`no stack guarantee`), so the
+   Skyrim 0xC00000FD case does not arise with them; `Throw` was harmless.
+The deployed `Magelight.json` is `{ "demoViews": true }` again. Untested by the user's choice: ENB, ReShade,
+upscalers / frame generation, Smooth Motion, overlays (none installed); the table says what detection should do.
+`SkyrimUpscaler.dll` checks stay (harmless on Fallout 4): the Fallout 4 upscalers' module names are unconfirmed, and
+the wrapper / Streamline detection that does not need names covers them.
 
 ### D7 events to Papyrus (done 2026-12-06)
 
@@ -417,8 +445,8 @@ freeze-background / freeze-pause counts (0.4).
 - `PlayerInLoadedCell()` is still false (the world-ready fallback is off; F4SE's messages arrived in every run).
 - The React config example (`views/config`) needs Node.js, which is not installed: it logs "page not found".
 - From 0.1: whether `F4SEPlugin_Query` is called on AE.
-- Phase 8: re-check the stack guarantee with a crash logger (Buffout 4) installed; the 1.7 s first-frame stall in
-  the AMD driver, seen once.
+- The 1.7 s first-frame stall in the AMD driver, seen once (not seen in Phase 8's five launches). The stack
+  guarantee with Buffout 4 AE + CrashLoggerAE: none (Phase 8 run 5).
 
 ## Commits on `fo4-port` (local only)
 

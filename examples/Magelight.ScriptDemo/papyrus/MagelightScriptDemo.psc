@@ -4,6 +4,9 @@ Scriptname MagelightScriptDemo Hidden
    cgf "MagelightScriptDemo.Run"          create (once a session) and show the view, call the page, play "ok"
    cgf "MagelightScriptDemo.Open"         give the page the cursor (UI mode): click "Send to Papyrus", Escape closes
    cgf "MagelightScriptDemo.Ask"          EvalAsync on the page: the quest shows the answer
+   cgf "MagelightScriptDemo.Throw"        a script error in the page, and one the page leaves uncaught: the page
+                                          keeps running (Magelight.log names both; the stack checks of CLAUDE.md
+                                          invariant 1, run under a crash logger)
    cgf "MagelightScriptDemo.Hide"         hide it, play "close"
    cgf "MagelightScriptDemo.Sound" "open"  play a sound by name (a built-in or a UI*/ITM* EditorID)
    cgf "MagelightScriptDemo.Info"         the host's version and state, as a notification}
@@ -53,6 +56,18 @@ Function Ask() Global
     int view = Magelight.FindView(ModId(), "demo-panel")
     if view != 0
         Magelight.EvalAsync(view, "document.title + ', ' + document.querySelectorAll('*').length + ' elements'", "title")
+    endif
+EndFunction
+
+Function Throw() Global
+    int view = DemoView()
+    if view != 0
+        Magelight.ShowView(view, true)
+        ; Thrown inside the host's evaluation: arrives as Magelight_JSError (not registered by the quest).
+        Magelight.EvalAsync(view, "throw new Error('Magelight script demo: a thrown error')", "throw")
+        ; Left uncaught by the page: a timer's throw reaches no handler, then the page is called again.
+        Magelight.Eval(view, "setTimeout(function () { throw new Error('Magelight script demo: an uncaught error'); }, 0)")
+        Magelight.Call(view, "mlDemoSet", "After the errors: the page still answers")
     endif
 EndFunction
 

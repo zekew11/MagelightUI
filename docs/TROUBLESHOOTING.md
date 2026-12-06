@@ -12,6 +12,33 @@ every graphics adapter with its driver version, the one the game renders on mark
 log show your user folder as `%USERPROFILE%`. Each line starts with the date and time, a level
 letter (`I`, `W`, `E`) and the thread id.
 
+## Fallout 4 (the `fo4-port` branch): what has been run
+
+On Fallout 4 the log is `Documents\My Games\Fallout4\F4SE\Magelight.log`. Runs are on Fallout 4 AE 1.11.240 with
+F4SE 0.7.9, one PC (3440x1440, Windows 10). "Untested" means nobody has run it yet: the right column says what
+Magelight's detection should do there and which log line says so; a report of what really happens is welcome.
+
+`composite` is `Magelight.json`'s setting (default `auto`). On Fallout 4 the UI pass is the `MagelightOverlay`
+carrier's PostDisplay, which draws into the back buffer; engine mode draws from the entry of
+`BSGraphics::Renderer::Present`, the engine's own call to the swapchain's Present, ahead of every Present hook.
+
+| Setup | Result | Log line |
+| --- | --- | --- |
+| Plain game, exclusive fullscreen, `composite` `auto` | Run 2026-12-06: draws at Present | `composite 'auto' - views draw at Present` |
+| `composite` `ui` | Run: interactive pages draw in the UI pass, click-through ones at Present | `UI pass draws into a 3440x1440 target, format 28` |
+| `composite` `engine` | Run: every page draws after every menu. As the Pip-Boy opens, the engine leaves a float scene target bound for a frame; the page is drawn into the back buffer then (a flicker before that fix) | `the engine's end of frame is BSGraphics::Renderer::Present`; `engine mode - the engine's device` |
+| Borderless window | Run: draws, the cursor is held in the window | `windowed 1` on the swapchain line |
+| Another resolution (2560x1080 fullscreen) | Run: draws at that size, clicks land where the cursor is | the swapchain line's size |
+| Alt-Tab out and back, a page open or not | Run, in every mode above | (a Windows arrow may show for a moment on the way back: `Windows' own cursor shows over the game`) |
+| `pageThread` `false` (pages on a fiber of the main thread), and with `ulFiberMB` `0` (on the game's stack) | Run: draws; a page's thrown and uncaught errors are logged and the page goes on | `pages run on a stack of their own`, `pages run on the game's frame stack` |
+| Buffout 4 AE (MiniBuff) and CrashLoggerAE loaded | Run: neither gives the main thread a stack guarantee, so the 0xC00000FD case below does not arise with them; the stack zones are applied anyway | `no stack guarantee` |
+| Steam overlay, RTSS or another overlay | Untested. Drawn at Present by its own hook; it may cover pages (see "Something draws over the page") | — |
+| ENB (`d3d11.dll`) | Untested. The log lists the replaced DLL and which device is in use; the page thread stays on with the default `pageGpu` `async` (with `deferred` it turns off behind the engine's own device), and `auto` takes the UI pass if the swapchain is ENB's | `not Windows' own graphics DLLs: ...`, `composite 'auto' - views draw in the game's UI pass ... the game swapchain is a wrapper` |
+| ReShade (`dxgi.dll` or `d3d11.dll`) | Untested. As ENB: a wrapper swapchain gives the UI pass, so ReShade's effects do not run over pages drawn there | as above |
+| Upscaler or frame generation (PureDark's upscaler, Fallout 4 Community Shaders, FSR 3 frame generation mods, OptiScaler) | Untested. Behind NVIDIA Streamline or another wrapper `auto` takes the UI pass; a chain Magelight cannot trust (frame generation on Direct3D 12) draws into the engine's framebuffer. If pages vanish or smear, try `composite` `engine` and send the log | `the game swapchain is a wrapper` / `Streamline` |
+| NVIDIA Smooth Motion (`NvPresent64.dll`) | Untested. `auto` takes engine mode, so frame generation sees the pages as part of the game's frame | `NVIDIA Smooth Motion (NvPresent64.dll) is loaded`, `engine mode` |
+| Another mod detoured `BSGraphics::Renderer::Present` | Untested. Engine mode is refused and pages draw at Present (or in the UI pass) | `BSGraphics::Renderer::Present (id 2276834) does not start as expected` |
+
 ## Nothing from any Magelight mod appears
 
 - **`the Ultralight runtime under ... is version '...', but this Magelight.dll was built for ...`**
