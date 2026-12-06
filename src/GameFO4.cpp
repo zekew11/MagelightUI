@@ -1084,7 +1084,7 @@ namespace Magelight::Game
     }
 
 
-    // ── Input (Phase 3: the receivers' hooks and MenuCursor; the keyboard mute and the pad are Phase 4 / 5) ──────
+    // ── Input (Phase 3: the receivers' hooks and MenuCursor; the keyboard mute; the pad is Phase 5) ──────
     //
     // Fallout 4 has no event source on the device manager (0.3): each frame it hands one InputEvent queue to each
     // receiver's PerformInputProcessing (vtable slot 0), in the order MenuControls > UI > PlayerControls >
@@ -1315,9 +1315,65 @@ namespace Magelight::Game
         }
         s_installed = true;
         MgLog::info("Magelight: input - the pad stage runs before MenuControls, the main stage after PlayerControls "
-                    "(the keyboard mute and the pad: Phase 4 / 5)");
+                    "(the pad: Phase 5)");
         return true;
     }
 
-    bool InstallKeyboardMute() { return false; }
+    // The keyboard mute (invariant 17; 0.3b). BSPCKeyboardDevice's Poll (vtable 553595 slot 1) turns the state the
+    // window procedure buffered from WM_INPUT into button events; skipped, no keyboard event reaches any receiver,
+    // while the state keeps updating, so the first Poll after emits only the net change. A key still down then would
+    // arrive as a press (the Escape that closed a page opened the Pause Menu, 2026-12-05), so the skip goes on after
+    // UI mode until no key is down, at most kMuteTailMs.
+    namespace
+    {
+        constexpr std::uint64_t kVtKeyboardDeviceId = 553595;
+        constexpr ULONGLONG kMuteTailMs = 1500;
+        using Poll_t = void (*)(void* device, float dt);
+        Poll_t s_origKeyboardPoll = nullptr;
+        std::atomic<ULONGLONG> s_mutedUntil{ 0 };   // 0: no tail; else the tail's last moment
+        std::atomic<bool> s_wasMuted{ false };
+
+        bool AnyKeyDown() noexcept
+        {
+            for (int vk = 0x08; vk <= 0xFE; ++vk) {
+                if (vk >= VK_LBUTTON && vk <= VK_XBUTTON2) continue;
+                if (GetAsyncKeyState(vk) & 0x8000) return true;
+            }
+            return false;
+        }
+
+        bool PollSkipped() noexcept
+        {
+            bool muted = false;
+            try {
+                muted = GameHost::KeyboardMuted();
+            } catch (...) {}
+            if (muted) {
+                s_wasMuted.store(true);
+                return true;
+            }
+            const ULONGLONG now = GetTickCount64();
+            if (s_wasMuted.exchange(false)) s_mutedUntil.store(now + kMuteTailMs);
+            const ULONGLONG until = s_mutedUntil.load();
+            if (!until) return false;
+            if (now < until && AnyKeyDown()) return true;
+            s_mutedUntil.store(0);
+            return false;
+        }
+
+        void Hook_KeyboardPoll(void* device, float dt)
+        {
+            if (PollSkipped()) return;
+            s_origKeyboardPoll(device, dt);
+        }
+    }
+
+    bool InstallKeyboardMute()
+    {
+        if (s_origKeyboardPoll) return true;
+        const std::uintptr_t vt = Resolve("BSPCKeyboardDevice vtable", kVtKeyboardDeviceId);
+        if (!vt) return false;
+        s_origKeyboardPoll = reinterpret_cast<Poll_t>(PatchSlotRaw(vt, 1, reinterpret_cast<void*>(&Hook_KeyboardPoll)));
+        return s_origKeyboardPoll != nullptr;
+    }
 }
