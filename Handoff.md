@@ -12,7 +12,9 @@ page thread on (async GPU), off (the fiber) and with `forceCpu`; the log is clea
 **Phase 3 (UI mode, menus and cursor) is done** (2026-12-06): every exit item ran in game but a menu opened by a
 script over an open page, which cannot be made by hand while the keyboard is muted. See "Phase 3 (done)" below.
 **Phase 4 (keyboard, text and IME) is done** (2026-12-06), with the Japanese IME not run (no IME installed; the
-user chose to skip it). See "Phase 4 (done)" below. Next: Phase 5 (gamepad).
+user chose to skip it). See "Phase 4 (done)" below. **Phase 5 (gamepad) is deferred**: the user has no controller,
+spike 0.3 never ran one, and the pad stage sees every pad event, so it waits for a real XInput pad rather than
+being ported blind. Next: Phase 6 (main-menu and loading-screen pages).
 
 ### Phase 4 (done 2026-12-06)
 
