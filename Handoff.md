@@ -5,8 +5,9 @@ spike found). The project rules are in `CLAUDE.md`.
 
 ## Where we are
 
-**Phase 0 (research spikes) is done: 0.1 to 0.8. Phase 1: the seam (1.4) and the switch to Fallout 4 are built;
-the in-game exit check (the plugin loads, logs, preloads the runtime and stays inert) is waiting on the user's run.**
+**Phase 0 (research spikes) is done: 0.1 to 0.8. Phase 1 is done (2026-12-05): the plugin loads on AE 1.11.240,
+writes `Magelight.log`, preloads the Ultralight runtime and the GPU backend from `Data\F4SE\Plugins\Magelight`, and
+stays inert through a save load, no crash. Phase 2 (the renderer) is next.**
 
 ### Phase 1 progress
 
@@ -26,7 +27,13 @@ the in-game exit check (the plugin loads, logs, preloads the runtime and stays i
   `MagelightSoundFO4.cpp` (stubs, Phase 7), `MagelightVRStub.cpp` (dormant). `build.ps1` stages `F4SE\Plugins`, no
   `Interface\` (the AS3 movie is Phase 3), and runs Fallout 4's Papyrus compiler, which refuses the script until
   Phase 7 flags it `Native` (a warning). `check_stage.ps1` defers the movie and the .pex.
-- **Next:** the user's in-game run of the inert plugin, then Phase 2 (the renderer through RendererData 2704429).
+- **In-game finding (the first run):** F4SE's messages do NOT come on the main thread as SKSE's do. Plugin load:
+  main thread 25344. `kGameDataReady`: thread 15924. `kPostLoadGame`: thread 3560. So `OnF4SEMessage` must post the
+  work that assumes the main thread (`InstallHook` reading the swapchain, `ForceExitUIMode`, `NotifyWorldReady`, the
+  version gate) to the game's task queue, or check the thread, before Phase 2 makes any of it real (invariants 1, 2).
+  Also: `F4SE::Init` must come before `log_directory()` (it names the folder from the save-folder name; the first
+  build ended the game at load).
+- **Next:** Phase 2 (the renderer through RendererData 2704429), starting with the message-thread fix above.
 - **A baseline Skyrim build** lives in `C:\mgl` (vcpkg packages cached; a rebuild takes a few minutes).
 
 | Spike | Status | Result in one line |
