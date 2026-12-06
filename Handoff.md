@@ -1,19 +1,20 @@
-# Handoff: Fallout 4 port, end of session 2026-12-03
+# Handoff: Fallout 4 port, updated 2026-12-05
 
 Read this first, then `PortingPlan.md` (the plan and decisions D1–D7) and `docs/FO4_RESEARCH.md` (what each
 spike found). The project rules are in `CLAUDE.md`.
 
 ## Where we are
 
-**Phase 0 (research spikes): 0.1, 0.2 and 0.3 are done. Next is 0.4, menus and cursor.**
+**Phase 0 (research spikes): 0.1 to 0.4 are done. Next is 0.5, controls.**
 
 | Spike | Status | Result in one line |
 |---|---|---|
 | 0.1 toolchain | done | alandtse/CommonLibF4 + our two overlay patches builds a plugin that loads on AE 1.11.240 |
 | 0.2 threads | done | main thread presents in game and in menus; one loading thread presents loading screens |
 | 0.3 / 0.3b input | done | mute = skip `BSPCKeyboardDevice::Poll` + keep `WM_CHAR` from the game; `MenuControls` is the first receiver |
-| 0.4 menus and cursor | **next** | needs a minimal ActionScript 3 SWF (JPEXS is installed) |
-| 0.5 controls, 0.6 composite hook, 0.7 Papyrus, 0.8 sounds/HUD/text entry | not started | 0.7's event delivery is deferred by D7 |
+| 0.4 menus and cursor | done | own menu on the game's IMenu + copied vtables; generated AS3 SWF; CursorMenu hides with `menuCanBeVisible`; UI messages run on job threads |
+| 0.5 controls | **next** | input-enable layers (alandtse `BSInputEnableManager` ids are OG only: find AE ones) |
+| 0.6 composite hook, 0.7 Papyrus, 0.8 sounds/HUD/text entry | not started | 0.7's event delivery is deferred by D7 |
 
 ## Decisions in force
 
@@ -69,8 +70,14 @@ spike found). The project rules are in `CLAUDE.md`.
 
 ## Deployed right now
 
-`MgSpike03.dll` (0.3b, with the F7 mute toggle) is in the spikes mod. Remove it, or replace it with the 0.4 spike,
-before the next run: F7 still cycles the keyboard mute.
+`MgSpike04.dll` and `Interface\MagelightFocus.swf` (0.4) are in the spikes mod. F7 opens a menu, F8 and F11 change
+its flags and the cursor hide; replace them with the 0.5 spike before the next run.
+
+## More tools
+
+- `spikes/fo4/tools/xref_scan.py` (code that references a string, and the calls after it),
+  `disasm.py` (capstone; install it in a venv outside the repo), `id_check.py` (ids across bins, prologue bytes).
+  This is how the 0.4 addresses were found without Ghidra: start from a menu or class name string.
 
 ## Verified AE IDs (1.11.240)
 
@@ -78,25 +85,26 @@ before the next run: F7 still cycles the keyboard mute.
 |---|---|---|
 | RendererData singleton | 2704429 | 0.1, in game |
 | UI singleton | 4796314 | 0.1, RTTI `UI` |
-| UIMessageQueue singleton | 4796377 | **unverified** (no vtable); check in 0.4 by use |
+| UIMessageQueue singleton | 4796377 | 0.4, by use |
+| Menu ids: RegisterMenu, AddMessage, LoadMovie, IMenu ctor/dtor, BSFixedString, ConsoleLog | see FO4_RESEARCH 0.4 | 0.4, in game |
 | `BSPCKeyboardDevice` vtable (Poll = slot 1) | 553595 | 0.3b, hooked in game |
 | `BSPCMouseDevice` / `BSPCGamepadDevice` / `BSPCVirtualKeyboardDevice` vtables | 506722 / 1194768 / 1474760 | 0.3, hooked |
 | `UI` / `MenuControls` / `PlayerControls` vtables (PerformInputProcessing = slot 0) | 329855 / 897854 / 1410640 | 0.3, hooked |
 | `PlayerCamera` receiver subobject vtable (+0x38) | 1571826 | 0.3, hooked |
-| `CursorMenu` vtable / its +0x10 subobject | 245579 / 324946 | RTTI scan only |
+| `CursorMenu` vtable / its +0x10 subobject | 245579 / 324946 | 0.4, hooked (slots 3, 4) |
 | `MenuCursor` vtable / its +0x10 subobject | 4828645 / 4828646 | RTTI scan only |
 
 Layouts confirmed on AE: RendererData (device +0x48, window 0 at +0x58: hwnd +0, swapChain +0x18);
-`UI +0x190` menu stack (size +0x1A0); `UI +0x1E0` menuMode (plausible). The freeze-frame counters `+0x1EC` / `+0x1F0`
-read 0 throughout: **unverified**, check in 0.4.
+`UI +0x190` menu stack (size +0x1A0, ordered by depth); `UI +0x1E0` is the pause count; `+0x1EC` / `+0x1F0` the
+freeze-background / freeze-pause counts (0.4).
 
 ## Open items carried forward
 
-- **0.4:**
-  - build an AS3 SWF; register a custom menu with kUsesCursor; open and close it;
-  - observe CursorMenu, MenuCursor, kAssignCursorToRenderer, pause and the freeze flags;
-  - find CursorMenu's vtable layout and how to hide its movie in AS3;
-  - verify UIMessageQueue 4796377 by use, and the freeze-frame counters.
+- **Phase 3, from 0.4:**
+  - keep Escape from the game over a page (it opens the Pause Menu under ours);
+  - drop flag bit 14 (`kDontHideCursorWhenTopmost`: no CursorMenu, mouse look stays on);
+  - menu hooks run on job threads: nothing in them may assume the main thread;
+  - the cursor pin against other menus over ours (console, Pip-Boy) is untested.
 - **Phase 6, from 0.3:**
   - the `WM_CHAR` / `WM_SYSCHAR` block (expected, not run);
   - holding the Poll skip until the keys pressed during UI mode are up;
@@ -110,12 +118,4 @@ read 0 throughout: **unverified**, check in 0.4.
 
 ## Commits on `fo4-port` (local only)
 
-```
-d4af856 FO4 Phase 0.3b: the keyboard mute test
-fb81911 FO4 Phase 0.3: input pipeline probe and its first run
-c9934fc FO4 Phase 0.2: record the thread model
-391eae3 FO4 Phase 0.2: thread model probe spike
-fdbeb50 FO4 Phase 0.1: record the first in-game run
-1f50a46 FO4 Phase 0.1: CommonLibF4 port and hello-world spike
-```
-plus the commit that adds this file and `spikes/fo4/tools/rtti_scan.py`.
+See `git log`; the 0.4 work is the four commits after `53d6186`.
