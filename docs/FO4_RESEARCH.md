@@ -8,7 +8,7 @@ Test setup: Fallout 4 **1.11.240** (Steam), F4SE **1.11.240** build, Address Lib
 to `version-1-11-240-0.bin`) in MO2. Spike plugins deploy to the MO2 mod **Magelight FO4 Spikes**
 (`F4SE\Plugins\`). Logs: `My Games\Fallout4\F4SE\<plugin>.log`.
 
-Tools: Ghidra 12.2 (`C:\Tools\ghidra_12.2_PUBLIC`, Temurin JDK 21), JPEXS FFDec 26.6.0, x64dbg. The Fallout 4
+Tools: Ghidra 12.2 (`C:\Tools\ghidra_12.2_PUBLIC`, Temurin JDK 25; JDK 21 is too old), JPEXS FFDec 26.6.0, x64dbg. The Fallout 4
 Creation Kit, Papyrus compiler and base script sources are installed with the game.
 
 Provenance rule (`PortingPlan.md` 2.2): every id, offset and layout recorded here names its source. Never a GPL
@@ -340,7 +340,74 @@ Phase 6 (GamepadSink's place is `MenuControls::PerformInputProcessing` either wa
 
 ## 0.4 Menus and cursor
 
-_Not started._
+**Addresses (AE 1.11.240).** Nearly every IMenu, UI and Scaleform id alandtse carries is Old-Gen only, and **absent
+from the AE bin** (and from the NG bin: NG renumbered them). They were found in this executable instead, starting
+from the string `"CursorMenu"` (`spikes/fo4/tools/xref_scan.py`, `disasm.py`, `id_check.py`; capstone in a venv
+outside the repo). Two references lead to `UI::RegisterMenu` (`mov rcx, UI; lea rdx, "CursorMenu"; lea r8, create;
+call`), and CursorMenu's create function shows the allocation, the IMenu constructor and `LoadMovie`.
+
+| What | AE id | Source / check |
+|---|---|---|
+| `UI::RegisterMenu(UI*, const char*, create, staticUpdate)` | 2284766 | the "CursorMenu" registration; prologue checked at load; worked in game |
+| `UIMessageQueue::AddMessage(queue, const BSFixedString&, type)` | 2284929 | NG id kept on AE (alandtse, MIT); its spinlock at `+0x218` matches alandtse's layout; worked in game |
+| `UIMessageQueue` singleton | 4796377 | **verified by use** (0.1 left it open) |
+| `BSScaleformManager` singleton | 4796889 | powerof3 (MIT) hint; CursorMenu's create loads it; worked in game |
+| `MenuCursor` singleton | 4803837 | powerof3 (MIT) hint; CursorMenu's create loads it; fields read sensibly (below) |
+| `BSScaleformManager::LoadMovie` | 2287422 | CursorMenu's create. **AE adds an 8th argument** (a bool; CursorMenu passes false): `(mgr, menu, Ptr<Movie>&, name, objPath, scaleMode, alpha, bool)`. The file is `Interface/%s.swf`, then `Interface/Exported/%s.gfx` |
+| `IMenu::IMenu` / `IMenu::~IMenu` (non-deleting) | 2287369 / 2287370 | the constructor GameMenuBase's (2223195) calls; the destructor is the deleting one (2287397) less the free |
+| `IMenu` vtables: primary / input subobject `+0x10` | 1345832 / 986550 | RTTI scan; 19 primary slots, alandtse's order (slot 3 ProcessMessage 2287371, 4 AdvanceMovie 2287372) |
+| `CursorMenu` vtables, create function | 245579 / 324946, 2248675 | RTTI scan, the registration. CursorMenu overrides ProcessMessage (2248669), **not** AdvanceMovie (slot 4 is IMenu's) |
+| `BSFixedString(const char*)` / `~BSFixedString` | 2268666 / 2268670 | the menu-name statics; used to build AddMessage's argument |
+| `ControlMap` singleton | 4799307 | used by CursorMenu's kHide (pops input context 4 in a loop, 2268336) |
+
+The IMenu constructor sets refcount 1 (`+0x08`), `passesTopMenuTest`/`menuCanBeVisible` 1 (`+0x60`/`+0x61`),
+depth **a byte** at `+0x64` (kStandard 6), input context `+0x68` (kNone 0x22). `UIMessage`: menu name at `+0x08`, type
+at `+0x10`. alandtse's `UI_DEPTH_PRIORITY` and `INPUT_CONTEXT_ID` values match (CursorMenu depth 20 = kCursor).
+
+**How the spike builds a menu.** CommonLibF4's `IMenu` cannot be derived from on AE: its inline virtuals
+(`ShouldHandleEvent`, `PassesRenderConditionText`, …) call Old-Gen ids. The spike allocates 0x80 bytes, runs the game's
+IMenu constructor on them, and installs copies of the game's two IMenu vtables (with their RTTI locators, so the
+menu reports as `IMenu`) with four slots of its own: the deleting destructor (primary and the input subobject's
+thunk), ProcessMessage and AdvanceMovie, each forwarding to the game's. The destructor runs the game's non-deleting
+one, then frees its own allocation. Phase 3 can do the same, or a C++ class with every virtual overridden by a
+forwarder to these ids.
+
+**SWF.** `spikes/fo4/0.4-menus/swf/make_swf.py` writes a minimal ActionScript 3 SWF (FileAttributes with the AS3 bit,
+no DoABC, one DefineShape3 marker bar, 84 bytes); JPEXS parses and renders it. Loaded with object path `"root1"`.
+**It loads and draws in game** (the marker shows): no Flash authoring tool is needed.
+
+**Run 1 (2026-12-05, AE 1.11.240, same setup as 0.3).** Load a save; F7 open/close once per flag variant; F11 (not
+applied: pressed only with the menu closed); the console at the end. No faults.
+
+- **Lifecycle.** `RegisterMenu` from the window procedure (main thread). Each kShow calls the create function, then
+  ProcessMessage(kShow) on the new menu (the IMenu default returns 0); each kHide runs ProcessMessage(kHide), the menu
+  leaves the stack, and **the menu is destroyed** (deleting destructor, flags 1, on the main thread). So every open
+  builds a new menu and loads the movie again. menuName (`+0x50`) is set to the registered name by the engine.
+- **UI messages run on job threads in gameplay**: create, ProcessMessage, AdvanceMovie of our menu and of
+  CursorMenu ran on five worker threads (and on the main thread while a pause menu was open, as input does, 0.3).
+  The menu stack is changed there too. Anything a menu hook does must be thread-agnostic, and a hook may not assume
+  the main thread (invariant 7's CursorMenu hooks, `SetUIMode`'s menu work, `s_focused`).
+- **CursorMenu follows `kUsesCursor`**: our menu's kShow is followed, in the same message pass, by CursorMenu's
+  kShow (a new CursorMenu each time, depth 20, flags `0x2800840`), and our kHide by CursorMenu's kHide. MenuCursor's
+  `registeredCursors` (`+0x50`) goes 0 → 1 while it is up. The game cursor shows and follows the mouse; the Windows
+  cursor is hidden (`GetCursorInfo` not showing).
+- **`kDontHideCursorWhenTopmost` (bit 14) gave no CursorMenu at all** (registeredCursors stayed 0). Its meaning on
+  Fallout 4 is not the name's; Magelight's flag set must leave it out.
+- **The game stops clipping the cursor while a cursor menu is open**: its twice-a-frame `ClipCursor` (0.3) stops
+  after the first frame, and the clip stays the whole virtual desktop. Magelight's `ConfineCursor` would therefore
+  not be undone while its menu is up; the 0.3 concern only applies without a cursor menu.
+- **Pause and freeze, confirmed:**
+  - `UI +0x1E0` ("menuMode") is **the pause count**: 1 with `kPausesGame`, 0 for a cursor menu without it (and 1 at
+    the main menu and loading screens, which pause). The player saw the world pause only with `kPausesGame`.
+  - `kFreezeFrameBackground` raises `+0x1EC` (alandtse's `freezeFrameMenuBG`) to 1: the world shows as a **blurred
+    still frame** behind the menu.
+  - `kFreezeFramePause` raises `+0x1F0` (`freezeFramePause`) to 1: the screen behind the menu is **black**.
+  - Neither hung: on close each counter went back to 0 with the pause. (Both were only tried together with the pause.)
+  - `+0x1F8` ("disablesCompanion") counts every open menu without `kCompanionAppAllowed`: ours raised it to 1.
+- `kAssignCursorToRenderer` with `kUsesCursor`: no visible difference, CursorMenu still opened.
+
+Still open for 0.4 (run 2): hiding CursorMenu's movie while our menu is open (F11 with the menu up); what Escape and
+Tab do over our menu, with and without the pause; whether the game cursor showed with `kDontHideCursorWhenTopmost`.
 
 ## 0.5 Controls
 

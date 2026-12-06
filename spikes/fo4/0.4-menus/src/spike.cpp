@@ -320,6 +320,25 @@ namespace
 			kDepth, kInputContext, a_when);
 	}
 
+	// Logs each new thread a hook runs on (up to 32 per hook).
+	void NoteThread(std::atomic<std::uint32_t> (&a_seen)[32], const char* a_what) noexcept
+	{
+		const DWORD tid = GetCurrentThreadId();
+		for (auto& slot : a_seen) {
+			std::uint32_t v = slot.load(std::memory_order_relaxed);
+			if (v == tid) {
+				return;
+			}
+			if (v == 0 && slot.compare_exchange_strong(v, tid)) {
+				Log("%s: NEW THREAD %lu%s", a_what, tid, MainTag());
+				return;
+			}
+			if (v == tid) {
+				return;
+			}
+		}
+	}
+
 	// ---- our menu's slots ------------------------------------------------------------------------
 
 	void* OurDestroy(void* a_this, std::uint32_t a_flags) noexcept
@@ -338,8 +357,10 @@ namespace
 		return OurDestroy(static_cast<char*>(a_input) - 0x10, a_flags);
 	}
 
+	std::atomic<std::uint32_t> g_messageThreads[32]{};
 	std::uint32_t OurProcessMessage(void* a_this, void* a_message) noexcept
 	{
+		NoteThread(g_messageThreads, "our menu ProcessMessage");
 		std::uint32_t type = 0xFFFFFFFF;
 		ReadU32(reinterpret_cast<std::uintptr_t>(a_message) + 0x10, &type);
 		const auto menu = reinterpret_cast<std::uintptr_t>(a_this);
@@ -352,6 +373,9 @@ namespace
 		} else if (type == kHide) {
 			g_open.store(false);
 		}
+		if (type == 5) {
+			return r;  // kScaleformEvent: many per second, not logged
+		}
 		char name[64], menus[512];
 		FixedString(menu + 0x50, name, sizeof(name));
 		DescribeMenus(menus, sizeof(menus));
@@ -361,11 +385,11 @@ namespace
 	}
 
 	std::atomic<std::uint64_t> g_ourAdvances{ 0 };
+	std::atomic<std::uint32_t> g_ourAdvanceThreads[32]{};
 	void OurAdvanceMovie(void* a_this, float a_dt, std::uint64_t a_time) noexcept
 	{
-		if (g_ourAdvances.fetch_add(1) == 0) {
-			Log("our menu: first AdvanceMovie (dt %.4f) thread %lu%s", a_dt, GetCurrentThreadId(), MainTag());
-		}
+		g_ourAdvances.fetch_add(1);
+		NoteThread(g_ourAdvanceThreads, "our menu AdvanceMovie");
 		reinterpret_cast<AdvanceMovie_t>(g_cfg.imenuAdvanceMovie)(a_this, a_dt, a_time);
 	}
 
@@ -444,6 +468,7 @@ namespace
 	AdvanceMovie_t   o_cursorAdvanceMovie = nullptr;
 	std::atomic<std::uint64_t> g_cursorAdvances{ 0 };
 	std::atomic<std::uintptr_t> g_cursorMenu{ 0 };
+	std::atomic<std::uint32_t> g_cursorAdvanceThreads[32]{};
 	int  g_appliedHide = 0;           // render thread (CursorMenu's AdvanceMovie) only
 	bool g_savedCanBeVisible = true;
 
@@ -453,6 +478,9 @@ namespace
 		ReadU32(reinterpret_cast<std::uintptr_t>(a_message) + 0x10, &type);
 		const std::uint32_t r = o_cursorProcessMessage(a_this, a_message);
 		g_cursorMenu.store(reinterpret_cast<std::uintptr_t>(a_this));
+		if (type == 5) {
+			return r;
+		}
 		char menus[512];
 		DescribeMenus(menus, sizeof(menus));
 		Log("CursorMenu %p: ProcessMessage type %u -> %u (our menu %s) thread %lu%s %s", a_this, type, r,
@@ -480,9 +508,8 @@ namespace
 
 	void H_CursorAdvanceMovie(void* a_this, float a_dt, std::uint64_t a_time) noexcept
 	{
-		if (g_cursorAdvances.fetch_add(1) == 0) {
-			Log("CursorMenu: first AdvanceMovie thread %lu%s", GetCurrentThreadId(), MainTag());
-		}
+		g_cursorAdvances.fetch_add(1);
+		NoteThread(g_cursorAdvanceThreads, "CursorMenu AdvanceMovie");
 		o_cursorAdvanceMovie(a_this, a_dt, a_time);
 		const auto menu = reinterpret_cast<std::uintptr_t>(a_this);
 		g_cursorMenu.store(menu);
@@ -581,7 +608,8 @@ namespace
 		} else if (a_vk == VK_F11) {
 			const int next = (g_hideMode.load() + 1) % 3;
 			g_hideMode.store(next);
-			Log("==== F11: CursorMenu hide mode '%s'", kHideNames[next]);
+			Log("==== F11: CursorMenu hide mode '%s' (%s)", kHideNames[next],
+				g_open.load() ? "applies now" : "applies while our menu is open");
 		}
 	}
 
@@ -632,7 +660,7 @@ namespace
 	bool SameButPosition(const Snapshot& a, const Snapshot& b) noexcept
 	{
 		if (std::strcmp(a.menus, b.menus) || std::memcmp(a.ui, b.ui, sizeof(a.ui)) || std::memcmp(a.uiFlags, b.uiFlags, sizeof(a.uiFlags)) ||
-			a.winShowing != b.winShowing || std::memcmp(&a.clip, &b.clip, sizeof(RECT)) || a.open != b.open) {
+			a.winShowing != b.winShowing || a.open != b.open || ((a.open || b.open) && std::memcmp(&a.clip, &b.clip, sizeof(RECT)))) {
 			return false;
 		}
 		for (int i = 0; i < 14; ++i) {

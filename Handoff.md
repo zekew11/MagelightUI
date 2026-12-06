@@ -54,6 +54,8 @@ spike found). The project rules are in `CLAUDE.md`.
   `analyzeHeadless`.
   - A headless auto-analysis of the AE exe (project `C:\Tools\ghidra-projects\FO4AE`) was still running at the
     end of the session.
+  - **Set `GHIDRA_HEADLESS_MAXMEM=10G`** first: with the default 2 GB heap the analysis dies with
+    `OutOfMemoryError` in `AddressTableAnalyzer` (both 2026-12-03 and the first 2026-12-05 run did).
   - If the project won't open or looks unanalysed, re-run it:
     `analyzeHeadless.bat C:\Tools\ghidra-projects FO4AE -import C:\Tools\ghidra-projects\Fallout4_1.11.240.exe -overwrite -max-cpu 6`
     (about an hour or more).
