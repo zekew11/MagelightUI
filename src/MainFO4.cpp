@@ -95,25 +95,6 @@ static void InitializeLogging()
 
 static DWORD s_mainThread = 0;   // F4SE's plugin-load thread: the game's main thread (docs/FO4_RESEARCH.md 0.2)
 
-// A world-ready held because the Main Menu was still open when its kPostLoadGame / kNewGame was handled (the pair F4SE
-// sends at the main menu right after kGameDataReady, with no load: the 2026-12-05 run, where it drew the badge over
-// the Main Menu). A kPreLoadGame drops it: that load's own kPostLoadGame decides. Main thread only.
-static bool s_readyHeld = false;
-
-static void PollHeldWorldReady()
-{
-    if (!s_readyHeld) return;
-    if (Magelight::Game::IsMenuOpen(Magelight::Game::Menu::kMain) ||
-        Magelight::Game::IsMenuOpen(Magelight::Game::Menu::kLoading)) {
-        Magelight::Game::AddTask(PollHeldWorldReady);   // again next frame
-        return;
-    }
-    s_readyHeld = false;
-    MgLog::info("Magelight: the Main Menu has closed; the held world-ready goes ahead");
-    Magelight::NotifyWorldReady();
-    Magelight::ShowVersionGateIfNeeded();
-}
-
 static void HandleF4SEMessage(std::uint32_t type, bool data, const std::string& saveName)
 {
     // The main thread: a load-boundary exit's posts go through the pump (MagelightGameTask.h).
@@ -133,7 +114,7 @@ static void HandleF4SEMessage(std::uint32_t type, bool data, const std::string& 
         break;
     case F4SE::MessagingInterface::kPreLoadGame:
         MgLog::info("Magelight: kPreLoadGame ('{}')", saveName);
-        s_readyHeld = false;
+        Magelight::DropHeldWorldReady();
         // Never carry UI mode (suspended controls, cursor menu) across a load.
         Magelight::ForceExitUIMode();
         break;
@@ -145,15 +126,13 @@ static void HandleF4SEMessage(std::uint32_t type, bool data, const std::string& 
             if (!data) break;   // a load that failed leaves the game where it was
         }
         if (Magelight::Game::IsMenuOpen(Magelight::Game::Menu::kMain)) {
-            // No world under the Main Menu: hold the ready until it closes (PollHeldWorldReady).
-            MgLog::info("Magelight: message {} with the Main Menu open - world-ready held until it closes", type);
-            if (!s_readyHeld) {
-                s_readyHeld = true;
-                Magelight::Game::AddTask(PollHeldWorldReady);
-            }
+            // No world under the Main Menu yet (kNewGame comes from it, before it closes; F4SE also sends a
+            // Pre/PostLoadGame pair there with no load): the frame loop takes the ready once it closes.
+            MgLog::info("Magelight: message {} with the Main Menu open", type);
+            Magelight::HoldWorldReady();
             break;
         }
-        s_readyHeld = false;
+        Magelight::DropHeldWorldReady();
         Magelight::NotifyWorldReady();
         Magelight::ShowVersionGateIfNeeded();
         break;

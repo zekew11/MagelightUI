@@ -351,6 +351,7 @@ namespace Magelight {
     // crashlog — the entire milestone-3 CTD family. Creating on the in-game
     // render thread, and skipping frames from any other thread, is the fix.
     static std::atomic<bool> s_worldReady{ false };
+    static std::atomic<bool> s_worldReadyHeld{ false };   // HoldWorldReady: taken by FrameWork once the menus close
     static DWORD             s_ulThreadId = 0;    // thread Ultralight was created on
     static DWORD             s_mainThreadId = 0;  // captured at plugin load (game main thread)
     // Stall watchdog (0.28.3): the present hook stamps every frame; a thread
@@ -9903,6 +9904,18 @@ float4 ps_straight(VSOut i) : SV_Target {
                 }
             }
         }
+        // A held world-ready (HoldWorldReady): checked every 10 main-thread frames, from here and never from a game
+        // task, since a task that posts itself again runs forever (F4SE drains its queue until it is empty: the
+        // 2026-12-05 New Game hang).
+        if (onMain && s_worldReadyHeld.load()) {
+            static int s_heldPolls = 0;
+            if ((++s_heldPolls % 10) == 0 && !Game::IsMenuOpen(Game::Menu::kMain) &&
+                !Game::IsMenuOpen(Game::Menu::kLoading) && s_worldReadyHeld.exchange(false)) {
+                MgLog::info("Magelight: the Main Menu has closed; the held world-ready goes ahead");
+                NotifyWorldReady();
+                ShowVersionGateIfNeeded();
+            }
+        }
         if (onMain && s_worldReady.load()) s_viewsReleased.store(true);
         if (!s_renderInit) {
             if (!onMain) return;
@@ -12690,6 +12703,17 @@ float4 ps_straight(VSOut i) : SV_Target {
             s_uiModeExitCbs.end()) {
             s_uiModeExitCbs.push_back(cb);
         }
+    }
+
+    void HoldWorldReady()
+    {
+        if (!s_worldReadyHeld.exchange(true))
+            MgLog::info("Magelight: world-ready held until the Main Menu closes");
+    }
+
+    void DropHeldWorldReady()
+    {
+        if (s_worldReadyHeld.exchange(false)) MgLog::info("Magelight: a load began; the held world-ready is dropped");
     }
 
     void NotifyWorldReady()

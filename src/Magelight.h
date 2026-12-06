@@ -78,6 +78,12 @@ namespace Magelight {
     // to the wrong thread and every later event/paint fastfails.)
     void NotifyWorldReady();
 
+    // A world-ready that came while the Main Menu was still open (Fallout 4: kNewGame comes from the Main Menu,
+    // before it closes). The frame loop takes it, main thread, once neither the Main Menu nor the Loading Menu is
+    // open; DropHeldWorldReady (a load beginning) forgets it. Main thread only.
+    void HoldWorldReady();
+    void DropHeldWorldReady();
+
     // ── Views + JS <-> C++ bridge (per-view) ──────────────────────────────
     //
     // Multi-view registry: SeverActions runs four views today (main
