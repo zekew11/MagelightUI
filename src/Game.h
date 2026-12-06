@@ -59,6 +59,11 @@ namespace Magelight::Game
     /// A notification in the HUD's message area. Game thread.
     void ShowHUDMessage(const char* text);
 
+    /// Fallout 4 only (MagelightSoundFO4.cpp): plays a sound descriptor as a menu sound, by its EditorID, which the
+    /// engine looks up case-insensitively; an unknown name plays nothing. False when the call is not available.
+    /// Game thread. Skyrim's MagelightSound.cpp plays by FormID and never calls it.
+    bool PlayMenuSound(const char* editorId);
+
     // ── Game state and the menu stack (area 6) ──────────────────────────────
 
     /// The engine menus the host names. Their engine names come from MenuName.

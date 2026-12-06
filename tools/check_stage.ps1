@@ -69,14 +69,13 @@ foreach ($d in $dlls) {
 }
 
 # 3. required files
-#    Fallout 4 port: Magelight.pex (Phase 7) is not built yet; it joins the list again with its phase
-#    (docs/FO4_SEAM.md). The menus' movie is the ActionScript 3 one (interface/fo4).
+#    The menus' movie is the ActionScript 3 one (interface/fo4).
 $required = @($hostDll, (Join-Path $Stage "Interface\magelightfocus.swf"), (Join-Path $plug "resources\icudt67l.dat"), (Join-Path $plug "resources\cacert.pem"),
               (Join-Path $plug "license\EULA.txt"), (Join-Path $plug "license\NOTICES.txt"),
               (Join-Path $plug "license\LICENSE.txt"),
               (Join-Path $plug "license\THIRD_PARTY_LICENSES.txt"), (Join-Path $plug "license\Ultralight-NOTICES.md"),
               (Join-Path $plug "license\Ultralight-LICENSE.txt"))
-$NoPex = $true
+if (-not $NoPex) { $required += Join-Path $Stage "Scripts\Magelight.pex" }
 foreach ($f in $required) {
     if (Test-Path $f) { Pass ("present: " + ($f.Substring($Stage.Length + 1))) } else { Fail "missing: $f" }
 }

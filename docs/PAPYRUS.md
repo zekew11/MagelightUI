@@ -5,6 +5,26 @@ Global; a script needs nothing but `Magelight.psc` in its compile path. Under th
 thin consumer of the v4 C++ registry, so a Papyrus mod is a real mod: its own slug, its own
 storage session, the same UI-mode mutex and hotkey rules as a DLL.
 
+## Fallout 4 (the `fo4-port` branch)
+
+The same script and functions, bound through F4SE, with these differences until Phase 10 rewrites this page:
+
+- **No events yet.** Fallout 4 has no SKSE ModEvent, so the events below (host events, `RegisterListener`'s
+  `Magelight_JS_<name>`, `EvalAsync`'s result) are not delivered: those functions are accepted and the deliveries
+  are dropped, with one log line. The planned route is F4SE's `RegisterForExternalEvent`, with the same event
+  names (PortingPlan.md D7).
+- **Strings pass through the game's string pool, which ignores case.** An argument equal but for case to a
+  string the game already holds arrives in that spelling (`"hello"` came in as `"Hello"`). Give JavaScript
+  functions and listeners distinctive names, and pass case-sensitive data in a `Call`'s argument.
+- **Sounds** play by EditorID: `ok`/`click` `UIMenuOK`, `cancel` `UIMenuCancel`, `prevnext` `UIMenuPrevNext`,
+  `focus`/`hover` `UIMenuFocus`, `open` `UISelectOn`, `close` `UISelectOff`, `inactive` `UIMenuInactive` (silent
+  in testing), or any vanilla `UI*`/`ITM*` sound descriptor of `Fallout4.esm` by EditorID (`UIMenuPopUpGeneric`).
+  `Plugin.esp|0xFormID` is not played on Fallout 4 (logged once).
+- The script is flagged `Native` (`Scriptname Magelight Native Hidden`), as Fallout 4's compiler requires.
+  Compile against `Institute_Papyrus_Flags.flg` and the base sources (`Data\Scripts\Source\Base\Base.zip`).
+- `examples/Magelight.ScriptDemo` is a mod made of a manifest, a page and a script
+  (`cgf "MagelightScriptDemo.Run"`).
+
 ## Minimal mod
 
 Magelight keeps nothing in the save. Mods, views, listeners and hotkeys live in memory and are

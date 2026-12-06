@@ -626,3 +626,47 @@ mods: while it is above 0, the game's keyboard controls stop** (WASD, jump, Tab,
 the console key `~` still worked. So raising it while a page text field has focus also keeps typed keys from the
 game's controls, but not `~` (the keyboard mute, 0.3b, still has to) and not the mouse (UI mode's layer, 0.5).
 
+
+## D7 How other Fallout 4 mods send events to Papyrus (research, 2026-12-06)
+
+Desk research only: no spike yet. Sources: F4SE's own source (ianpatt/f4se, read for facts only), alandtse/CommonLibF4
+at `15f504ea` (MIT), Leidtier/F4SE_HTTP (MIT), LordRichardCL/Runtime-Framework-for-Fallout (its F4SE adapter targets
+alandtse; licence not checked, read for the approach only), the Creation Kit wiki and the F4SE changelog. Big Iron
+Script Extender (GPL-3.0) was seen in search results only: it raises game events as F4SE external events.
+
+**Route A: F4SE external events (the common one).**
+- Papyrus side: F4SE adds `ScriptObject.RegisterForExternalEvent(string eventName, string callbackName)` and
+  `UnregisterForExternalEvent(eventName)`, callable on any script instance (`PapyrusScriptObject.cpp`). F4SE keeps the
+  registrations (object handle, script name, callback name) and **saves them in its cosave**
+  (`ExternalEventParameters::Save/Load`): unlike Skyrim's ModEvents, a registration survives save and load.
+- Plugin side: `F4SEPapyrusInterface::GetExternalEventRegistrations(eventName, data, functor)` (interface v2, since
+  F4SE 0.6.10) calls `functor(handle, scriptName, callbackName, data)` for each registration. The plugin then calls the
+  callback with `IVirtualMachine::DispatchMethodCall(handle, scriptName, callbackName, args, nullptr)`. F4SE's own
+  Scaleform `f4se.SendExternalEvent` (AS3 to Papyrus) walks the same registrations.
+- Who does it: F4SE_HTTP (`SendPapyrusEvent.h`: `GetExternalEventRegistrations` + `DispatchMethodCall`, its scripts
+  `RegisterForExternalEvent("OnHttpReplyReceived", ...)`); Big Iron; and alandtse's CommonLibF4 ships the same helper
+  (`RE/Bethesda/SendPapyrusEvent.h`, `Papyrus::detail::SendPapyrusExternalEvent`, with an OG/NG split because NG changed
+  DispatchMethodCall's argument functor).
+- The callback's parameters must match what the plugin packs, or the VM refuses the call (logged in the Papyrus log).
+
+**Route B: the plugin's own registry.** RFF binds natives that take a `ScriptObject` receiver, keeps
+`receiver.GetHandle()` and the script name itself, and calls fixed callback names (`OnRuntimeEvent`, ...) with
+`DispatchMethodCall`. More work: an object argument goes through `GetTypeInfo`, which needs the `GameVM` singleton (NG
+id 2689134, absent on AE, 0.7), and persistence across loads is the plugin's.
+
+**What Route A needs on AE** (to check in a spike before it is built):
+- The VM pointer: F4SE_HTTP and CommonLibF4's helper read `GameVM::GetSingleton()`, whose id is absent on AE. The
+  host can keep the pointer F4SE passes to the natives' register callback instead.
+- `DispatchMethodCall` (handle form) is VM vtable slot 0x2E (alandtse; `BindNativeMethod` 0x1B was right on AE, 0.7);
+  check the slot's target and which argument functor AE takes (CommonLibF4's helper takes NG's `std::function` form
+  when `REL::Module::IsNG()`, which patch 0002 makes false on AE).
+- Packing the arguments (`BSScrapArray<Variable>` of a string and a number) allocates through the game heap
+  (patch 0003) and the string pool (0.7's ids).
+- Threads: the host already delivers on the game thread (`GameTask::Post`, invariant 2). Whether a call dispatched
+  while Magelight's focus menu pauses the game runs then or after the pause is not known.
+
+**Recommendation:** Route A, with the Skyrim tier's event names (`Magelight_ViewDomReady`, `Magelight_JS_<name>`,
+`Magelight_JSResult`, ...) as external event names, so a script reads
+`RegisterForExternalEvent("Magelight_ViewDomReady", "OnMlDomReady")`. The callback's parameters are a choice to make
+(Skyrim's handler takes eventName, strArg, numArg and a sender Form; a plain `(string strArg, int view)` fits
+Fallout 4 better). In the host it replaces one function, `DeliverToScripts` in `MagelightPapyrusFO4.cpp`.

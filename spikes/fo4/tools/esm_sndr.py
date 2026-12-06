@@ -1,6 +1,9 @@
 """List the sound descriptors (SNDR) of a Fallout 4 plugin: FormID and EditorID.
 
 usage: python -I esm_sndr.py <Fallout4.esm> [--prefix UI] [--tsv out.tsv]
+       python -I esm_sndr.py <Fallout4.esm> --inc src/MagelightSoundTableFO4.inc
+
+--inc writes the host's sound table (MagelightSoundFO4.cpp): every UI* and ITM* EditorID, lowercased, sorted.
 
 Reads the top-level SNDR group only (records zlib-compressed when flag 0x40000 is set). The
 EditorIDs are what UIUtils::PlayMenuSound takes, and the FormIDs what a sound table keys on.
@@ -41,6 +44,7 @@ def main():
     path = args[0]
     prefix = args[args.index('--prefix') + 1] if '--prefix' in args else ''
     tsv = args[args.index('--tsv') + 1] if '--tsv' in args else None
+    inc = args[args.index('--inc') + 1] if '--inc' in args else None
     data = open(path, 'rb').read()
     hdr = struct.unpack_from('<I', data, 4)[0] + 24
     rows = []
@@ -66,6 +70,15 @@ def main():
             f.write('formid\teditorid\n')
             for formid, edid in rows:
                 f.write(f'{formid:08X}\t{edid}\n')
+    if inc:
+        names = sorted({e.lower() for _, e in rows if e.lower().startswith(('ui', 'itm'))})
+        with open(inc, 'w', encoding='utf-8', newline='\n') as f:
+            f.write("// MagelightSoundTableFO4.inc - generated from Fallout4.esm's SNDR group by\n"
+                    "// spikes/fo4/tools/esm_sndr.py --inc: every vanilla UI* and ITM* sound descriptor's EditorID,\n"
+                    "// lowercased (UIUtils::PlayMenuSound looks names up case-insensitively). Do not hand-edit.\n"
+                    f"// {len(names)} entries.\n")
+            for n in names:
+                f.write(f'    "{n}",\n')
 
 if __name__ == '__main__':
     main()

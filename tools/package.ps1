@@ -79,11 +79,23 @@ Get-ChildItem $views -File -Filter "*.html" -ErrorAction SilentlyContinue | Move
 
 if (Test-Path $exSrc) { Move-Item $exSrc -Destination (Join-Path $ex "Magelight") }
 else { Write-Warning "no examples in the stage (build.ps1 -Examples) - the Examples zip will be empty" }
+# The examples' scripts (build.ps1 -Examples stages them beside Magelight.pex) go with the examples.
+$rtScripts = Join-Path $runtime "Scripts"
+foreach ($pair in @(@(".", "*.pex", "Magelight.pex"), @("Source\User", "*.psc", "Magelight.psc"))) {
+    $from = Join-Path $rtScripts $pair[0]
+    if (-not (Test-Path $from)) { continue }
+    $mine = Get-ChildItem $from -File -Filter $pair[1] | Where-Object { $_.Name -ne $pair[2] }
+    if ($mine) {
+        $to = Join-Path (Join-Path $ex "Scripts") $pair[0]
+        New-Item -ItemType Directory -Path $to -Force | Out-Null
+        $mine | Move-Item -Destination $to
+    }
+}
 
 # What the runtime zip must still hold once the tools are out of it.
 foreach ($must in @("F4SE\Plugins\Magelight\license\EULA.txt", "F4SE\Plugins\Magelight\views\keyboard\index.html",
                     "F4SE\Plugins\Magelight\views\gate\index.html", "F4SE\Plugins\Magelight\resources\icudt67l.dat",
-                    "F4SE\Plugins\Magelight\MgWCore.dll", "Interface\magelightfocus.swf")) {   # Scripts\Magelight.pex comes with Phase 7
+                    "F4SE\Plugins\Magelight\MgWCore.dll", "Scripts\Magelight.pex", "Interface\magelightfocus.swf")) {
     if (-not (Test-Path (Join-Path $runtime $must))) { throw "runtime zip is missing $must - the stage is incomplete" }
 }
 

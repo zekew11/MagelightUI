@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Magelight script demo</title>
+<style>
+  html, body { margin: 0; background: transparent; }
+  .demo {
+    box-sizing: border-box; width: 360px; height: 150px; padding: 10px 14px;
+    background: rgba(12, 20, 12, 0.92); border: 1px solid #3f8f3f; border-radius: 4px;
+    color: #c8f0c0; font: 14px Consolas, monospace;
+  }
+  h1 { margin: 0 0 6px; font-size: 15px; color: #7fe07f; font-weight: normal; }
+  .sub { margin: 0 0 8px; color: #6a9a6a; font-size: 11px; }
+  #msg { min-height: 20px; }
+  #count { color: #6a9a6a; font-size: 12px; margin-top: 6px; }
+</style></head>
+<body>
+  <div class="demo">
+    <h1>Magelight script demo</h1>
+    <p class="sub">Created by MagelightScriptDemo.psc; no plugin of its own.</p>
+    <div id="msg">Waiting for the script's call...</div>
+    <div id="count"></div>
+  </div>
+  <script>
+    // The script calls Magelight.Call(view, "mlDemoSet", text). Papyrus strings pass through the game's
+    // case-insensitive string pool, so the function name is one the game is unlikely to hold in another case.
+    var calls = 0;
+    window.mlDemoSet = function (text) {
+      calls += 1;
+      document.getElementById('msg').textContent = text || '(an empty argument)';
+      document.getElementById('count').textContent = 'Calls from Papyrus: ' + calls;
+    };
+  </script>
+</body></html>

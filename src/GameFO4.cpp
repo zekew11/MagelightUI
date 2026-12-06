@@ -41,7 +41,7 @@ namespace Magelight::Game
             if (s_said[static_cast<int>(area)].exchange(true)) return;
             static constexpr const char* kWhat[] = {
                 "the engine's framebuffer target (the UI-pass composite): Phase 8",
-                "HUD messages: Phase 7",
+                "(unused: HUD messages came in Phase 7)",
                 "Magelight's own engine menus: Phase 3",
                 "the engine's end-of-frame hook: Phase 8",
                 "(unused)",
@@ -544,9 +544,71 @@ namespace Magelight::Game
 
     std::uint32_t AdapterIndex() noexcept { return UINT32_MAX; }
 
-    // ── Feedback (Phase 7: ShowHUDMessage AE 2222440, docs/FO4_RESEARCH.md 0.8) ─────────────────────────────
+    // ── Feedback (Phase 7; docs/FO4_RESEARCH.md 0.8, both run in game there) ─────────────────────────────────
 
-    void ShowHUDMessage(const char*) { NotYet(Later::kFeedback); }
+    namespace
+    {
+        // SendHUDMessage::ShowHUDMessage(message, sound, throttle, warning) and UIUtils::PlayMenuSound(editorID):
+        // powerof3's ids (MIT) as hints, disassembled and called in 0.8. Prologues as 0.8 checked them.
+        constexpr std::uint64_t kShowHUDMessageId = 2222440;
+        constexpr std::uint64_t kPlayMenuSoundId = 2249707;
+
+        using ShowHUDMessage_t = void (*)(const char* message, const char* sound, bool throttle, bool warning);
+        using PlayMenuSound_t = void (*)(const char* editorId);
+
+        std::uintptr_t ShowHUDMessageFn() noexcept
+        {
+            static const std::uintptr_t s_fn = ResolveCode("SendHUDMessage::ShowHUDMessage", kShowHUDMessageId,
+                { 0x48, 0x83, 0xEC, 0x58, 0xC6, 0x44, 0x24, 0x28, 0x00, 0x44, 0x88, 0x4C, 0x24, 0x20 });
+            return s_fn;
+        }
+
+        std::uintptr_t PlayMenuSoundFn() noexcept
+        {
+            static const std::uintptr_t s_fn = ResolveCode("UIUtils::PlayMenuSound", kPlayMenuSoundId,
+                { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x50, 0x48, 0x8B, 0xD9 });
+            return s_fn;
+        }
+
+        bool CallShowHUDMessage(std::uintptr_t fn, const char* text) noexcept
+        {
+            __try {
+                // No sound; throttled, so the same notice sent twice at once shows once (0.8).
+                reinterpret_cast<ShowHUDMessage_t>(fn)(text, "", true, false);
+                return true;
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                return false;
+            }
+        }
+
+        bool CallPlayMenuSound(std::uintptr_t fn, const char* editorId) noexcept
+        {
+            __try {
+                reinterpret_cast<PlayMenuSound_t>(fn)(editorId);
+                return true;
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                return false;
+            }
+        }
+    }
+
+    void ShowHUDMessage(const char* text)
+    {
+        if (!text || !*text) return;
+        const std::uintptr_t fn = ShowHUDMessageFn();
+        if (!fn) return;
+        if (!CallShowHUDMessage(fn, text)) MgLog::error("Magelight: ShowHUDMessage faulted (the message was: {})", text);
+    }
+
+    bool PlayMenuSound(const char* editorId)
+    {
+        if (!editorId || !*editorId) return false;
+        const std::uintptr_t fn = PlayMenuSoundFn();
+        if (!fn) return false;
+        if (CallPlayMenuSound(fn, editorId)) return true;
+        MgLog::error("Magelight[sound]: PlayMenuSound('{}') faulted", editorId);
+        return false;
+    }
 
     // ── Game state and the menu stack (Phase 3: UI 4796314, its menu stack at +0x190, pause count +0x1E0;
     //    ControlMap 4799307, text-entry count +0x140) ────────────────────────────────────────────────────

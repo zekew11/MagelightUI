@@ -1,0 +1,7 @@
+{
+  "modId": "Magelight.ScriptDemo",
+  "name": "Magelight script demo (a mod made of a manifest and a script)",
+  "version": "0.1.0",
+  "minHost": "1.10.0",
+  "session": "isolated"
+}

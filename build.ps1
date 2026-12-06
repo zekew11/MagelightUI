@@ -314,8 +314,7 @@ Write-Host ("  DLL:   " + $dll + "  (" + (Get-Item $dll).LastWriteTime + ")")
 # Papyrus tier: compile papyrus\Magelight.psc -> stage\Scripts\Magelight.pex (+ source) with Fallout 4's own compiler
 # (the Creation Kit's). The game folder comes from MAGELIGHT_FO4_DIR, else the game's registry key, else Steam's list
 # of library folders - first hit wins. The base sources (Data\Scripts\Source\Base\Base.zip) are extracted once into the
-# build directory, never into the game folder. Phase 7 makes the script Fallout 4's (no ModEvents there); until then a
-# failed compile only warns.
+# build directory, never into the game folder. A failed compile fails the build, as upstream's does.
 $pcExe = $null
 $gameDirs = @()
 if ($env:MAGELIGHT_FO4_DIR) { $gameDirs += $env:MAGELIGHT_FO4_DIR }
@@ -361,6 +360,9 @@ if ($pcExe) {
     $pscDir = Join-Path $buildDir "stage\Scripts\Source\User"
     Remove-Item (Join-Path $buildDir "stage\Source") -Recurse -Force -ErrorAction SilentlyContinue   # Skyrim's layout
     New-Item -ItemType Directory -Path $pexDir, $pscDir -Force | Out-Null
+    # Scripts an earlier build staged (an example's, from a -Examples run) go; this build stages its own again.
+    Get-ChildItem $pexDir -File -Filter "*.pex" | Remove-Item -Force
+    Get-ChildItem $pscDir -File -Filter "*.psc" | Remove-Item -Force
     $psc = Join-Path $PSScriptRoot "papyrus\Magelight.psc"
     $pcLog = Join-Path $buildDir "papyrus_output.log"
     # Fallout 4's compiler takes the script's object name and finds it on the import path (a file path names the
@@ -369,7 +371,7 @@ if ($pcExe) {
     cmd /c "`"$pcExe`" Magelight -f=Institute_Papyrus_Flags.flg `"-i=$PSScriptRoot\papyrus;$pcBase`" `"-o=$pexDir`" > `"$pcLog`" 2>&1"
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $pexDir "Magelight.pex"))) {
         Remove-Item (Join-Path $pexDir "Magelight.pex") -Force -ErrorAction SilentlyContinue
-        Write-Warning "Papyrus: Magelight.psc does not compile for Fallout 4 yet (Phase 7; see $pcLog) - Magelight.pex NOT staged"
+        throw "Papyrus compile failed: $psc (see $pcLog)"
     } else {
         Copy-Item $psc -Destination $pscDir -Force
         Write-Host "  Papyrus: Magelight.pex compiled"
@@ -433,7 +435,23 @@ if ($Examples) {
         $exDst = Join-Path $buildDir "stage\Magelight"
         New-Item -ItemType Directory -Path $exDst -Force | Out-Null
         Copy-Item (Join-Path $exSrc "*") -Destination $exDst -Recurse -Force
-        Get-ChildItem $exDst -Recurse -Directory -Force | Where-Object { $_.Name -in @("node_modules", "src", "scripts", ".vite") } |
+        # An example's Papyrus scripts (examples\<ModId>\papyrus\*.psc, against Magelight.psc) -> stage\Scripts, beside
+        # Magelight.pex; package.ps1 moves every script but Magelight's into the examples zip.
+        Get-ChildItem $exSrc -Directory | ForEach-Object {
+            $exPap = Join-Path $_.FullName "papyrus"
+            if (-not (Test-Path $exPap)) { return }
+            if (-not $pcExe) { Write-Warning ("example {0}: no Papyrus compiler - its scripts are NOT staged" -f $_.Name); return }
+            foreach ($exPsc in (Get-ChildItem $exPap -Filter "*.psc")) {
+                $exLog = Join-Path $buildDir ("papyrus_" + $exPsc.BaseName + ".log")
+                cmd /c "`"$pcExe`" $($exPsc.BaseName) -f=Institute_Papyrus_Flags.flg `"-i=$exPap;$PSScriptRoot\papyrus;$pcBase`" `"-o=$pexDir`" > `"$exLog`" 2>&1"
+                if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $pexDir ($exPsc.BaseName + ".pex")))) {
+                    throw ("Papyrus compile failed: {0} (see {1})" -f $exPsc.FullName, $exLog)
+                }
+                Copy-Item $exPsc.FullName -Destination $pscDir -Force
+                Write-Host ("  example {0}: {1}.pex compiled" -f $_.Name, $exPsc.BaseName)
+            }
+        }
+        Get-ChildItem $exDst -Recurse -Directory -Force | Where-Object { $_.Name -in @("node_modules", "src", "scripts", "papyrus", ".vite") } |
             Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
         Get-ChildItem $exDst -Recurse -File -Force | Where-Object { $_.Name -in @("package.json", "package-lock.json", "vite.config.ts", "tsconfig.json", "index.html") -and $_.Directory.Parent.FullName -eq $exDst } |
             Remove-Item -Force -ErrorAction SilentlyContinue

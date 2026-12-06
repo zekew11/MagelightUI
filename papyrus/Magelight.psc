@@ -1,5 +1,5 @@
-Scriptname Magelight Hidden
-{Magelight UI - Papyrus tier. Every function is Global; the host DLL supplies them.
+Scriptname Magelight Native Hidden
+{Magelight UI - Papyrus tier (Fallout 4). Every function is Global; the host DLL supplies them.
  A mod is a slug (modId). Views are integer ids (0 = none). See docs/PAPYRUS.md.
 
  Scripts act only on script-owned mods: a mod registered by a script, or declared
@@ -10,16 +10,16 @@ Scriptname Magelight Hidden
  mod. Every script can drive every script-owned mod's views, so keep secrets out of
  page storage.
 
- Host events arrive as ModEvents (SKSE ModCallbackEvent), e.g.
-   RegisterForModEvent("Magelight_ViewDomReady", "OnMlDomReady")
-   Event OnMlDomReady(string eventName, string strArg, float numArg, Form sender)
- strArg = your modId, or modId|detail where the event carries text; numArg = view id.
- Registrations last for the current game session only: redo them on every load.
- Events: ViewDomReady, ViewLoadFailed, ViewReloaded, ViewDestroyed, UIModeEntered,
- UIModeExited, FocusDenied, DisplayResized, RenderDead, UIModeRefused.
+ Strings pass through the game's string pool, which ignores case: an argument equal
+ but for case to a string the game already holds arrives in that spelling. Keep
+ JavaScript names (Call, RegisterListener) distinctive, or pass case-sensitive data
+ in the argument of a Call.
 
- JS -> Papyrus: RegisterListener(view, "save") then in the page window.save("payload");
- arrives as ModEvent "Magelight_JS_save" (strArg = payload, numArg = view id).
+ Host events (ViewDomReady, ViewLoadFailed, ViewReloaded, ViewDestroyed, UIModeEntered,
+ UIModeExited, FocusDenied, DisplayResized, RenderDead, UIModeRefused), the replies of
+ EvalAsync and the messages of RegisterListener do NOT reach scripts on Fallout 4 yet:
+ those functions are accepted, and their deliveries are dropped (one log line).
+
  Papyrus -> JS: Call(view, "setState", json) invokes window.setState(json).}
 
 ; Packed host version MAJOR*10000 + MINOR*100 + PATCH (0 = Magelight not installed:
@@ -57,11 +57,11 @@ Function ReloadView(int view) Global Native
 Function Call(int view, string functionName, string argument = "") Global Native
 ; Evaluate raw JavaScript on the page (fire and forget; exceptions only reach the log).
 Function Eval(int view, string script) Global Native
-; Evaluate and get the value back: ModEvent Magelight_JSResult (strArg = token|result) or
-; Magelight_JSError (strArg = token|exception), numArg = view id. token is yours to match.
+; Evaluate and get the value back, as event Magelight_JSResult (token|result) or Magelight_JSError
+; (token|exception) for the view. token is yours to match. Not delivered on Fallout 4 yet.
 Function EvalAsync(int view, string script, string token = "") Global Native
 ; action: 1 toggle UI mode, 2 toggle UI mode (paused), 3 toggle visible, 0 unbind.
-; dxScancode is the DirectInput code (Home = 199). The host's toggle key (PageUp = 201 by
+; dxScancode is the DirectInput scan code (Home = 199). The host's toggle key (PageUp = 201 by
 ; default) is refused. Busy/denied -> false + GetLastError.
 bool Function BindHotkey(int view, int dxScancode, int action) Global Native
 ; Punch a see-through rectangle (view pixels) in the page so the game shows there; w or h = 0 clears.
@@ -70,31 +70,32 @@ Function SetCutout(int view, int x, int y, int w, int h) Global Native
 ; fires again). 0 = never. Good for popups that spend most of the game hidden.
 Function SetHibernate(int view, int idleMs) Global Native
 ; While the view holds UI mode with pauseGame, the game skips its 3D world render behind it (a
-; frozen frame shows instead): for an opaque fullscreen page. Kept until changed. False on VR, when
-; the player turned it off in Magelight.json, or for a view the script may not drive. Host 0.31.0+.
+; frozen frame shows instead): for an opaque fullscreen page. Kept until changed. False when
+; the player turned it off in Magelight.json, or for a view the script may not drive.
 bool Function SetFreezeWorld(int view, bool freeze) Global Native
 ; Your own cursor over the view, one page state at a time: cursorState "arrow", "pointer" (over a clickable
 ; element) or "text". imagePath: a PNG or DDS up to 256x256, relative to the mod folder
 ; (Data/Magelight/<Mod>/ for a page there, else the page's own folder); "" clears
 ; the state; "none" (arrow) hides the host cursor over the view because the page draws its own. hotX/hotY
 ; = the pointer pixel in image pixels, height = px at 1080p (0 = the image's own), press = shrink on a
-; click. The player may override it in Magelight.json. Host 0.31.1+ (guard with GetVersion() >= 3101: unreleased 0.31.0 builds lack it).
+; click. The player may override it in Magelight.json.
 bool Function SetCursor(int view, string cursorState, string imagePath, float hotX = 0.0, float hotY = 0.0, \
     int height = 0, bool press = false) Global Native
-; Every state cleared: back to the manifest's default cursor or the host cursor. Host 0.31.0+.
+; Every state cleared: back to the manifest's default cursor or the host cursor.
 Function ClearCursor(int view) Global Native
-; Expose window.<name>(payload) on the page; each call raises ModEvent Magelight_JS_<name>.
-; "magelight" and names starting "__" belong to the host's page script: false.
+; Expose window.<name>(payload) on the page; each call raises event Magelight_JS_<name> (not
+; delivered on Fallout 4 yet). "magelight" and names starting "__" belong to the host's page script: false.
 bool Function RegisterListener(int view, string name) Global Native
 string Function GetLastError(string modId) Global Native
 ; Play a UI sound through the game's audio (a page cannot: Ultralight has no media stack). Names:
-; "ok"/"click", "cancel", "prevnext", "focus"/"hover", "open", "close", "inactive" (the vanilla
-; UIMenu* sounds), or "Plugin.esp|0xFormID" of any SNDR. Unknown = silent (logged once). Host 0.29.0+.
+; "ok"/"click", "cancel", "prevnext", "focus"/"hover", "inactive" (the vanilla UIMenu* sounds),
+; "open" / "close" (UISelectOn / UISelectOff), or the EditorID of any vanilla UI* or ITM* sound
+; descriptor ("UIMenuPopUpGeneric"). Unknown = silent (logged once).
 Function PlaySound(int view, string name) Global Native
 ; What the mod's pages may reach: "file" (the default: nothing over the network) or
 ; "loopback" (also http(s) and ws(s) to localhost or 127.0.0.1). Registers the mod if needed. "any",
-; other words and a plugin's mod return false; internet reach is a plugin's call. Host 0.30.0+.
+; other words and a plugin's mod return false; internet reach is a plugin's call.
 bool Function SetNetworkPolicy(string modId, string policy) Global Native
 ; Write Ultralight's memory figures and its full memory report to Magelight.log on the next frame, at most once
-; every 10 seconds (a call sooner is dropped). For the console: cgf "Magelight.LogMemoryUsage". Host 1.5.0+.
+; every 10 seconds (a call sooner is dropped). For the console: cgf "Magelight.LogMemoryUsage".
 Function LogMemoryUsage() Global Native
