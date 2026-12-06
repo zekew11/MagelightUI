@@ -1,40 +1,66 @@
-# Handoff: Fallout 4 port, updated 2026-12-05
+# Handoff: Fallout 4 port, updated 2026-12-05 (end of day)
 
 Read this first, then `PortingPlan.md` (the plan and decisions D1–D7) and `docs/FO4_RESEARCH.md` (what each
 spike found). The project rules are in `CLAUDE.md`.
 
 ## Where we are
 
-**Phase 0 (research spikes) is done: 0.1 to 0.8. Phase 1 is done (2026-12-05): the plugin loads on AE 1.11.240,
-writes `Magelight.log`, preloads the Ultralight runtime and the GPU backend from `Data\F4SE\Plugins\Magelight`, and
-stays inert through a save load, no crash. Phase 2 (the renderer) is next.**
+**Phase 0 (spikes 0.1–0.8) and Phase 1 are done. Phase 2 (rendering) is under way: its first in-game run
+(2026-12-05) drew the demo badge in game, after a save load, after a reload and across alt-tab, with no crash.**
+Next session: finish Phase 2's exit (list below), then Phase 3.
 
-### Phase 1 progress
+### Phase 1 (done 2026-12-05)
 
-- **The seam (1.4), done in Skyrim first** (`docs/FO4_SEAM.md`): `src/Game.h` is the engine-free interface
-  (`Game::` what the host asks, `GameHost::` what the engine reports). `src/GameSkyrim.cpp` implements it over
-  CommonLibSSE-NG as a temporary scaffold. `Magelight.cpp` and the other shared files make no engine call
-  (`python -I tools/engine_uses.py src/Magelight.cpp` reports 0) and get the extender's headers only through
-  `src/GameLog.h` (`MgLog::` is the logger). Each area was built against Skyrim and committed; the build passes
-  `tools/check_stage.ps1`. Not run in Skyrim (no Skyrim test here), and it does not need to be: GameFO4.cpp replaces it.
-- **Per-game files:** `main.cpp`, `MagelightPapyrus.cpp`, `MagelightSound.cpp`, `GameLog.h`, `cmake/PCH.h`,
-  `GameSkyrim.cpp`.
-- **The switch (done, built, `check_stage.ps1` passes):** the build is Fallout 4's now (CommonLibF4 port in
-  `vcpkg.json`, PCH = `F4SE/F4SE.h` + `REL/REL.h`). Built instead of the Skyrim files, which stay in the tree unbuilt
-  for upstream merges: `src/MainFO4.cpp` (F4SE entry, AE 1.11.240 only, log `My Games\Fallout4\F4SE\Magelight.log`),
-  `src/GameFO4.cpp` (real: tasks, IsVR false, `ExtenderFolder` "F4SE"; everything else answers "not available" and
-  logs once which phase brings it; `SwapChain()` is null, so no Present hook), `MagelightPapyrusFO4.cpp` and
-  `MagelightSoundFO4.cpp` (stubs, Phase 7), `MagelightVRStub.cpp` (dormant). `build.ps1` stages `F4SE\Plugins`, no
-  `Interface\` (the AS3 movie is Phase 3), and runs Fallout 4's Papyrus compiler, which refuses the script until
-  Phase 7 flags it `Native` (a warning). `check_stage.ps1` defers the movie and the .pex.
-- **In-game finding (the first run):** F4SE's messages do NOT come on the main thread as SKSE's do. Plugin load:
-  main thread 25344. `kGameDataReady`: thread 15924. `kPostLoadGame`: thread 3560. So `OnF4SEMessage` must post the
-  work that assumes the main thread (`InstallHook` reading the swapchain, `ForceExitUIMode`, `NotifyWorldReady`, the
-  version gate) to the game's task queue, or check the thread, before Phase 2 makes any of it real (invariants 1, 2).
-  Also: `F4SE::Init` must come before `log_directory()` (it names the folder from the save-folder name; the first
-  build ended the game at load).
-- **Next:** Phase 2 (the renderer through RendererData 2704429), starting with the message-thread fix above.
-- **A baseline Skyrim build** lives in `C:\mgl` (vcpkg packages cached; a rebuild takes a few minutes).
+- **The seam** (`docs/FO4_SEAM.md`): `src/Game.h` is the engine-free interface (`Game::` what the host asks,
+  `GameHost::` what the engine reports). `Magelight.cpp` and the other shared files make no engine call
+  (`python -I tools/engine_uses.py src/Magelight.cpp` reports 0) and get the extender only through `src/GameLog.h`
+  (`MgLog::` is the logger).
+- **The build is Fallout 4's:** CommonLibF4 through `ports/commonlibf4`; PCH = `F4SE/F4SE.h` + `REL/REL.h` only.
+  Built files: `src/MainFO4.cpp` (F4SE entry, AE 1.11.240 only), `src/GameFO4.cpp` (the seam),
+  `MagelightPapyrusFO4.cpp` and `MagelightSoundFO4.cpp` (stubs, Phase 7), `MagelightVRStub.cpp` (dormant).
+  The Skyrim originals (`main.cpp`, `GameSkyrim.cpp`, `MagelightPapyrus.cpp`, `MagelightSound.cpp`,
+  `src/MagelightVR/`) stay in the tree unbuilt so upstream changes still merge.
+- **Staging:** `build.ps1` stages `F4SE\Plugins\Magelight.dll` + `F4SE\Plugins\Magelight\` (runtime). No
+  `Interface\` (Skyrim's AS2 movie is useless here; the AS3 one is Phase 3). Papyrus runs Fallout 4's compiler
+  (object name `Magelight`, through `cmd` so its stderr does not stop PowerShell); it fails until Phase 7 flags the
+  script `Native`, which is only a warning. `check_stage.ps1` (passes) defers the movie and the .pex;
+  `package.ps1` uses the F4SE paths.
+- **Lessons:** `F4SE::Init` must run before `log_directory()` (it supplies the `Fallout4` folder name; without it the
+  log could not open and `report_and_fail` ended the game). `build.ps1` touches `src\MainFO4.cpp` to force a relink.
+
+### Phase 2 (in progress)
+
+Done and run in game (commit `c02889a`):
+- **F4SE messages on the main thread.** `kGameDataReady` (10), `kPreLoadGame` (2) and `kPostLoadGame` (3) arrive on
+  other threads (each logs "came on thread N; handled on the main thread"); `MainFO4.cpp` runs them through F4SE's
+  task queue, which ran them on the main thread (the hook installed on main 22888). `kPreLoadGame`'s
+  `ForceExitUIMode` therefore runs *after* the load: harmless now, **Phase 3 must decide** whether the pre-load exit
+  can wait.
+- **Renderer** (`GameFO4.cpp`): the window-0 swapchain and the device from RendererData (2704429, +0x58+0x18 and
+  +0x48), each checked as a live COM interface, every read SEH-guarded. Present hooked in `dxgi.dll` (3440x1440,
+  format 28, 2 buffers). `FramebufferRtv()` is null (the UI-pass and engine composites are Phase 8); composite
+  `auto` draws at Present.
+- **Menu stack** (`GameFO4.cpp`): UI (4796314) +0x190, each menu named by its RTTI class (image base from the COL's
+  pSelf, so any module's class works). `IsMenuOpen` / `MenuStack` are real; `depth` is 0 (Phase 3).
+- **Defaults that ran:** `pageThread` on, `pageGpu` async (page thread 4172 owns Ultralight; GPU path). Present cost
+  about 0.10 ms a frame, the page thread about 0.2 ms. The loading thread's frames are skipped ("frame on foreign
+  thread", as designed; loading-screen pages are Phase 6).
+
+Left for Phase 2's exit (`PortingPlan.md`):
+- Run with `"pageThread": false` (the fiber path) and with `"forceCpu": true`; New Game; quit to the main menu.
+- The app page (`views/app`) needs UI mode, which needs Phase 3; the exit's "badge and app pages draw" splits:
+  badge now, app with Phase 3.
+- **One 1.7 s stall on the first page frame** (the stall watchdog, once per session so far): the present thread was
+  inside the AMD driver (`amdxx64.dll`) called from `MagelightGPU.dll+0x55F9 / +0x70E0 / +0xA97B`, i.e. the first
+  replay creating its shaders / pipeline state. Check whether it happens on Skyrim too (likely the same); if it is
+  ours, warm the driver's state at render init instead of in the first shown frame.
+- `PlayerInLoadedCell()` is still false, so the world-ready fallback is off; F4SE's kPostLoadGame / kNewGame
+  arrived in every run so far. Needs the PlayerCharacter singleton and parent-cell / 3D-loaded offsets on AE.
+- `GameIsPaused` / `PauseCount` / `TextEntryCount` still answer 0 (Phase 3; note the research says `UI +0x1E0`
+  reads 1 for any cursor menu or the Loading Menu, so check what it really counts before using it as a pause).
+- `fiber-gc-test --thread` must still pass (desktop tool, unchanged SDK: expected to pass).
+- CLAUDE.md: record the thread model difference (F4SE's messages off the main thread) in invariant 1 / 2's text
+  before Phase 2 is called done, as the plan says.
 
 | Spike | Status | Result in one line |
 |---|---|---|
@@ -100,8 +126,11 @@ stays inert through a save load, no crash. Phase 2 (the renderer) is next.**
 
 ## Deployed right now
 
-The Phase 1 build (Magelight.dll 1.10.0 + the runtime under `F4SE\Plugins\Magelight`) is in the MO2 mod
-"Magelight FO4 Spikes", recreated 2026-12-05 (the user had removed it; MgSpike08.dll is gone with it).
+The Phase 2 build (commit `c02889a`, built with `build.ps1 -Examples` for the demo pages) is in the MO2 mod
+"Magelight FO4 Spikes" (`F4SE\` only; the example manifest mods under `stage\Magelight` were not deployed).
+`F4SE\Plugins\Magelight\Magelight.json` in that mod is `{ "demoViews": true }` (the runtime-dir fallback, used
+because there is no `My Games\Fallout4\F4SE\Magelight.json`; keep test settings in the mod, not the Documents
+folder). The user re-enabled the mod in MO2 after recreating it; MO2 was running, so `modlist.txt` was not touched.
 
 ## More tools
 
@@ -152,4 +181,5 @@ freeze-background / freeze-pause counts (0.4).
 
 ## Commits on `fo4-port` (local only)
 
-See `git log`; the 0.4 work is the four commits after `53d6186`.
+See `git log`. This session: the seam (`09a22b8` .. `365c524`), the switch (`42e0803`), the Init-before-log fix
+(`2d783f9`), Phase 1 done (`bbdb912`), Phase 2's renderer and menu stack (`c02889a`), and this handoff.
