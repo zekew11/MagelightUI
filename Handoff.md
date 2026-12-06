@@ -79,8 +79,11 @@ view that is not a main-menu page waits for the first in-game frame and is never
   the main menu, shown again after the next load. No stall on the first page frame in this run.
 
 Left for Phase 2's exit (`PortingPlan.md`):
-- Run with `"pageThread": false` (the fiber path) and with `"forceCpu": true` (New Game and quit to the main menu
-  are done with the defaults).
+- ~~`"pageThread": false`~~ **done 2026-12-05**: pages on the 8 MB fiber of the main thread, the VM lock taken; load,
+  alt-tab, quit to the main menu, load, New Game; no stall, no error. The pages' first frames cost one 229 ms present
+  there (the loads run in the game's frame; staggered as on Skyrim), then 0.2-0.3 ms a frame. With the page thread
+  off the badge also shows over a return to the main menu and over the New Game intro: as designed (`ViewShowsNow`).
+- Run with `"forceCpu": true` (New Game and quit to the main menu are done with the defaults).
 - The app page (`views/app`) needs UI mode, which needs Phase 3; the exit's "badge and app pages draw" splits:
   badge now, app with Phase 3.
 - **One 1.7 s stall on the first page frame** (the stall watchdog, once per session so far): the present thread was
