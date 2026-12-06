@@ -19,8 +19,7 @@
 // FocusDenied) under a small SEH
 // guard, so one mod's fault disables that mod's sink, not the overlay.
 
-#include <RE/Skyrim.h>
-#include <SKSE/SKSE.h>
+#include "GameLog.h"   // the script extender (MgLog), before windows.h
 
 #include "Magelight.h"
 #include "MagelightSysInfo.h"

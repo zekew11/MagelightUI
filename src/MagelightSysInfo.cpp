@@ -4,8 +4,7 @@
 #include "MagelightSysInfo.h"
 #include "Game.h"
 
-#include <RE/Skyrim.h>
-#include <SKSE/SKSE.h>   // CommonLib before windows.h
+#include "GameLog.h"   // the script extender (MgLog), before windows.h
 
 #include <windows.h>
 #include <dxgi.h>

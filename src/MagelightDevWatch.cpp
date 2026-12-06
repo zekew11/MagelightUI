@@ -1,6 +1,6 @@
 // Dev loop hot reload — see MagelightDevWatch.h.
 
-#include <SKSE/SKSE.h>
+#include "GameLog.h"   // the script extender (MgLog), before windows.h
 
 #include "MagelightDevWatch.h"
 #include "MagelightSysInfo.h"

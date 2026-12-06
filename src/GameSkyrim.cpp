@@ -3,8 +3,10 @@
 // both games) and this file is deleted.
 
 #include "Game.h"
+#include "MagelightGameTask.h"
 
 #include <atomic>
+#include <climits>
 #include <cstring>
 #include <unordered_set>
 #include <utility>
@@ -677,6 +679,214 @@ namespace Magelight::Game
                                     : (drawn ? "DRAWN" : "hidden");
         return fmt::format("{}, depth {}, {} (_alpha {:.0f}, _visible {}), movie '{}'", open ? "open" : "closed", depth,
                            state, alpha, visible, url ? url : "?");
+    }
+
+    // ── Input ───────────────────────────────────────────────────────────────
+
+    bool CursorPosition(float& x, float& y)
+    {
+        auto* mc = RE::MenuCursor::GetSingleton();
+        if (!mc) return false;
+        const auto& rd = mc->GetRuntimeData();
+        x = rd.cursorPosX;
+        y = rd.cursorPosY;
+        return true;
+    }
+
+    void SetCursorPosition(float x, float y)
+    {
+        if (auto* mc = RE::MenuCursor::GetSingleton()) {
+            auto& rd = mc->GetRuntimeData();
+            rd.cursorPosX = x;
+            rd.cursorPosY = y;
+        }
+    }
+
+    int CursorShowCount()
+    {
+        const auto* mc = RE::MenuCursor::GetSingleton();
+        return mc ? mc->GetRuntimeData().showCursorCount : INT_MIN;
+    }
+
+    bool MouseIsBackground()
+    {
+        auto* devices = RE::BSInputDeviceManager::GetSingleton();
+        return devices && devices->IsMouseBackground();
+    }
+
+    PadState ReadGamepad()
+    {
+        PadState s;
+        auto* mgr = RE::BSInputDeviceManager::GetSingleton();
+        s.connected = mgr && mgr->IsGamepadConnected() && mgr->IsGamepadEnabled();
+        if (s.connected) {
+            if (auto* pad = skyrim_cast<RE::BSWin32GamepadDevice*>(mgr->GetGamepad())) {
+                const auto& g = pad->GetRuntimeData().currentState.gamepad;
+                s.buttons = g.buttons;
+                s.leftTrigger = g.leftTrigger;
+                s.rightTrigger = g.rightTrigger;
+                s.lx = g.thumbLX; s.ly = g.thumbLY; s.rx = g.thumbRX; s.ry = g.thumbRY;
+            }
+        }
+        return s;
+    }
+
+    namespace
+    {
+        bool IsVrDevice(int dev)
+        {
+            return dev >= static_cast<int>(RE::INPUT_DEVICE::kVivePrimary) &&
+                   dev <= static_cast<int>(RE::INPUT_DEVICE::kWMRSecondary);
+        }
+
+        InputEvent Translate(RE::InputEvent* e)
+        {
+            InputEvent out;
+            const auto type = e->GetEventType();
+            if (type == RE::INPUT_EVENT_TYPE::kButton) {
+                const auto* b = e->AsButtonEvent();
+                if (!b) return out;
+                const int dev = static_cast<int>(b->GetDevice());
+                out.device = dev;
+                out.code = b->GetIDCode();
+                out.value = b->Value();
+                out.held = b->HeldDuration();
+                out.down = b->IsDown();
+                out.up = b->IsUp();
+                out.pressed = b->IsPressed();
+                out.userEvent = b->QUserEvent().c_str();
+                if (b->GetDevice() == RE::INPUT_DEVICE::kKeyboard) {
+                    out.kind = InputEvent::Kind::kKey;
+                } else if (b->GetDevice() == RE::INPUT_DEVICE::kMouse) {
+                    using MK = RE::BSWin32MouseDevice::Key;
+                    out.kind = InputEvent::Kind::kMouseButton;
+                    switch (b->GetIDCode()) {
+                    case MK::kLeftButton:   out.code = static_cast<std::uint32_t>(MouseButton::kLeft); break;
+                    case MK::kRightButton:  out.code = static_cast<std::uint32_t>(MouseButton::kRight); break;
+                    case MK::kMiddleButton: out.code = static_cast<std::uint32_t>(MouseButton::kMiddle); break;
+                    case MK::kButton3:      out.code = static_cast<std::uint32_t>(MouseButton::kBack); break;   // DIMOUSESTATE2 order
+                    case MK::kButton4:      out.code = static_cast<std::uint32_t>(MouseButton::kForward); break;
+                    case MK::kWheelUp:      out.code = static_cast<std::uint32_t>(MouseButton::kWheelUp); break;
+                    case MK::kWheelDown:    out.code = static_cast<std::uint32_t>(MouseButton::kWheelDown); break;
+                    default:                out.code = static_cast<std::uint32_t>(MouseButton::kOther); break;
+                    }
+                } else if (b->GetDevice() == RE::INPUT_DEVICE::kGamepad) {
+                    out.kind = InputEvent::Kind::kPadButton;
+                    out.code = SKSE::InputMap::GamepadMaskToKeycode(b->GetIDCode());
+                } else if (IsVrDevice(dev)) {
+                    out.kind = InputEvent::Kind::kVrButton;
+                    out.vrMenuButton = b->GetIDCode() == RE::BSOpenVRControllerDevice::Keys::kBY;
+                    out.vrTrigger = b->GetIDCode() == RE::BSOpenVRControllerDevice::Keys::kTrigger;
+                }
+            } else if (type == RE::INPUT_EVENT_TYPE::kMouseMove) {
+                out.kind = InputEvent::Kind::kMouseMove;
+                if (const auto* mm = e->AsMouseMoveEvent()) {
+                    out.dx = mm->mouseInputX;
+                    out.dy = mm->mouseInputY;
+                }
+            } else if (type == RE::INPUT_EVENT_TYPE::kThumbstick) {
+                if (const auto* ts = e->AsThumbstickEvent()) {
+                    const int dev = static_cast<int>(ts->GetDevice());
+                    out.device = dev;
+                    out.x = ts->xValue;
+                    out.y = ts->yValue;
+                    out.leftStick = ts->IsLeft();
+                    if (ts->GetDevice() == RE::INPUT_DEVICE::kGamepad) out.kind = InputEvent::Kind::kPadStick;
+                    else if (IsVrDevice(dev)) out.kind = InputEvent::Kind::kVrStick;
+                }
+            }
+            return out;
+        }
+
+        template <GameHost::InputStage Stage>
+        class InputStageSink final : public RE::BSTEventSink<RE::InputEvent*>
+        {
+        public:
+            static InputStageSink* GetSingleton()
+            {
+                static InputStageSink sink;
+                return &sink;
+            }
+            RE::BSEventNotifyControl ProcessEvent(RE::InputEvent* const* a_events,
+                                                  RE::BSTEventSource<RE::InputEvent*>*) override
+            {
+                GameTask::Scope pumpScope;   // posts from the host's handling go through the pump (MagelightGameTask.h)
+                if (!a_events || !GameHost::BeginInputBatch(Stage, *a_events == nullptr))
+                    return RE::BSEventNotifyControl::kContinue;
+                // An unlinked event is relinked out of the engine's chain in place: no sink after this one sees it.
+                RE::InputEvent* prev = nullptr;
+                for (auto* e = *a_events; e;) {
+                    RE::InputEvent* next = e->next;
+                    if (GameHost::OnInputEvent(Stage, Translate(e))) {
+                        if (prev) prev->next = next;
+                        else *const_cast<RE::InputEvent**>(a_events) = next;
+                    } else {
+                        prev = e;
+                    }
+                    e = next;
+                }
+                GameHost::EndInputBatch(Stage);
+                return RE::BSEventNotifyControl::kContinue;
+            }
+        };
+
+        using KeyboardPollFn = void (*)(RE::BSWin32KeyboardDevice*, float);
+        KeyboardPollFn s_origKeyboardPoll = nullptr;
+
+        // While muted, the engine's poll is skipped but never idle: the engine reads DirectInput's buffered queue (ten
+        // at a time) and applies it to curState, so a skipped read leaves every key typed into a page queued, and the
+        // first real poll after replayed the lot into the game (field 2026-09-06). The queue is drained here and each
+        // event applied to both state arrays: the engine's held-key picture stays truthful, its unmute diff has
+        // nothing to fire, and no button event is generated for a key typed into a page. (0.27.0)
+        void Hook_KeyboardPoll(RE::BSWin32KeyboardDevice* self, float dt)
+        {
+            if (GameHost::KeyboardMuted()) {
+                if (!self) return;
+                GameHost::OnMutedPollBegin();
+                auto& rd = self->GetRuntimeData();
+                if (auto* dev = reinterpret_cast<REX::W32::IDirectInputDevice8A*>(rd.dInputDevice)) {
+                    REX::W32::DIDEVICEOBJECTDATA buf[32];
+                    for (int guard = 0; guard < 16; ++guard) {
+                        std::uint32_t n = 32;
+                        const auto hr = dev->GetDeviceData(sizeof(REX::W32::DIDEVICEOBJECTDATA), buf, &n, 0);
+                        GameHost::OnKeyDeviceRead(static_cast<std::int32_t>(hr));
+                        if (hr < 0 || n == 0) break;   // not acquired / input lost: nothing to drain
+                        for (std::uint32_t i = 0; i < n; ++i) {
+                            const std::uint32_t k = buf[i].ofs;
+                            if (k >= 0x100) continue;
+                            const bool down = (buf[i].data & 0x80) != 0;
+                            rd.curState[k] = rd.prevState[k] = down ? 0x80 : 0;
+                            GameHost::OnMutedKey(static_cast<std::uint8_t>(k), down);
+                        }
+                        if (n < 32) break;
+                    }
+                }
+                GameHost::OnMutedPollEnd();
+                return;
+            }
+            if (s_origKeyboardPoll) s_origKeyboardPoll(self, dt);
+        }
+    }
+
+    bool InstallInput()
+    {
+        static bool s_registered = false;
+        if (s_registered) return true;
+        auto* mgr = RE::BSInputDeviceManager::GetSingleton();
+        if (!mgr) return false;
+        mgr->AddEventSink(InputStageSink<GameHost::InputStage::kMain>::GetSingleton());
+        mgr->PrependEventSink(InputStageSink<GameHost::InputStage::kPad>::GetSingleton());   // ahead of MenuControls and PlayerControls
+        s_registered = true;
+        return true;
+    }
+
+    bool InstallKeyboardMute()
+    {
+        if (REL::Module::IsVR()) return false;
+        if (s_origKeyboardPoll) return true;
+        REL::Relocation<std::uintptr_t> vtbl{ RE::VTABLE_BSWin32KeyboardDevice[0] };
+        s_origKeyboardPoll = reinterpret_cast<KeyboardPollFn>(vtbl.write_vfunc(0x2, &Hook_KeyboardPoll));
+        return s_origKeyboardPoll != nullptr;
     }
 
     bool SetFocusMenuPause(bool pause)

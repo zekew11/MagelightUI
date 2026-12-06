@@ -1,6 +1,6 @@
 // Manifest mods — see MagelightManifest.h and docs/MANIFEST.md.
 
-#include <SKSE/SKSE.h>
+#include "GameLog.h"   // the script extender (MgLog), before windows.h
 
 #include "Magelight.h"
 #include "MagelightSysInfo.h"

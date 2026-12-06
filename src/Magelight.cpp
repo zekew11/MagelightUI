@@ -24,8 +24,7 @@
 #include "A11yCore.h"
 #include "A11yScript.h"
 
-#include <RE/Skyrim.h>
-#include <SKSE/SKSE.h>
+#include "GameLog.h"   // the script extender (MgLog), before windows.h
 
 #include "MagelightGameTask.h"   // after CommonLib, which must precede windows.h
 #include "PageThreadCore.h"      // the same
@@ -3698,11 +3697,9 @@ namespace Magelight {
         const bool first = !s_logged[on ? 1 : 0].exchange(true);
         const bool stray = !first && !on && overGame && s_strayLogged.fetch_add(1) < 5;
         if (!first && !stray) return;
-        const auto* mc = RE::MenuCursor::GetSingleton();
-        const int showCount = mc ? mc->GetRuntimeData().showCursorCount : INT_MIN;
+        const int showCount = Game::CursorShowCount();
         const DWORD windowTid = s_hwnd ? GetWindowThreadProcessId(s_hwnd, nullptr) : 0;
-        auto* devices = RE::BSInputDeviceManager::GetSingleton();
-        const bool nonExclusive = devices && devices->IsMouseBackground();
+        const bool nonExclusive = Game::MouseIsBackground();
         MgLog::info("Magelight: cursor after UI mode {}{}: thread {} (window thread {}), showCursorCount {}, "
                         "Windows cursor {}, mouse {}",
             on ? "entry" : "exit", stray ? " (later exit, cursor over the game)" : "", GetCurrentThreadId(), windowTid,
@@ -11717,10 +11714,9 @@ float4 ps_straight(VSOut i) : SV_Target {
     static LPARAM PackCursorPos(int dx = 0, int dy = 0)
     {
         int mx = 0, my = 0;
-        if (auto* mc = RE::MenuCursor::GetSingleton()) {
-            const auto& rd = mc->GetRuntimeData();
-            mx = static_cast<int>(rd.cursorPosX);
-            my = static_cast<int>(rd.cursorPosY);
+        if (float cx = 0, cy = 0; Game::CursorPosition(cx, cy)) {
+            mx = static_cast<int>(cx);
+            my = static_cast<int>(cy);
         }
         const bool menuMoved = (mx != s_lastMenuX || my != s_lastMenuY);
         if (menuMoved) {
@@ -11862,17 +11858,12 @@ float4 ps_straight(VSOut i) : SV_Target {
         if (Game::IsVR() || !s_gamepadTuning.enabled) return false;
         Gamepad::BatchIn in;
         in.now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-        auto* mgr = RE::BSInputDeviceManager::GetSingleton();
-        in.connected = mgr && mgr->IsGamepadConnected() && mgr->IsGamepadEnabled();
+        const Game::PadState pad = Game::ReadGamepad();
+        in.connected = pad.connected;
         // A pad that went away took its releases with it: a bit left set would keep the next press of that button
         // from being stamped, and the exit it closes would arm no controls hold.
         if (in.connected != s_gamepadConnected.load()) s_gamepadHeld.store(0);
-        if (in.connected) {
-            if (auto* pad = skyrim_cast<RE::BSWin32GamepadDevice*>(mgr->GetGamepad())) {
-                const auto& g = pad->GetRuntimeData().currentState.gamepad;
-                in.pad = { g.buttons, g.leftTrigger, g.rightTrigger, g.thumbLX, g.thumbLY, g.thumbRX, g.thumbRY };
-            }
-        }
+        if (in.connected) in.pad = { pad.buttons, pad.leftTrigger, pad.rightTrigger, pad.lx, pad.ly, pad.rx, pad.ry };
         s_gamepadHostDirty = false;
         if (in.connected && s_focused.load() && !s_renderDead.load() && ForegroundIsGame() && !MenuInputAboveFocusMenu()) {
             const auto uiView = static_cast<ViewId>(s_uiModeView.load());
@@ -11942,11 +11933,10 @@ float4 ps_straight(VSOut i) : SV_Target {
         }
         if (out.pointer.dx != 0.0f || out.pointer.dy != 0.0f) {
             const int bw = s_backbufferW.load(), bh = s_backbufferH.load();
-            if (auto* mc = RE::MenuCursor::GetSingleton(); mc && bw > 0 && bh > 0) {
+            if (float cx = 0, cy = 0; Game::CursorPosition(cx, cy) && bw > 0 && bh > 0) {
                 const float scale = bh / 1080.0f;
-                auto& rd = mc->GetRuntimeData();
-                rd.cursorPosX = std::clamp(rd.cursorPosX + out.pointer.dx * scale, 0.0f, static_cast<float>(bw - 1));
-                rd.cursorPosY = std::clamp(rd.cursorPosY + out.pointer.dy * scale, 0.0f, static_cast<float>(bh - 1));
+                Game::SetCursorPosition(std::clamp(cx + out.pointer.dx * scale, 0.0f, static_cast<float>(bw - 1)),
+                                        std::clamp(cy + out.pointer.dy * scale, 0.0f, static_cast<float>(bh - 1)));
                 QueueInput(WM_MOUSEMOVE, 0, PackCursorPos());
             }
         }
@@ -11982,257 +11972,186 @@ float4 ps_straight(VSOut i) : SV_Target {
         }
     }
 
-    class InputSink final : public RE::BSTEventSink<RE::InputEvent*> {
-    public:
-        static InputSink* GetSingleton()
-        {
-            static InputSink sink;
-            return &sink;
-        }
-        RE::BSEventNotifyControl ProcessEvent(
-            RE::InputEvent* const* a_events, RE::BSTEventSource<RE::InputEvent*>*) override
-        {
-            GameTask::Scope pumpScope;   // posts from here go through the pump (MagelightGameTask.h)
-            if (!a_events) return RE::BSEventNotifyControl::kContinue;
-            const bool focused = s_focused.load() && !s_renderDead.load();
-            // While UI mode is on, keyboard button events END here: the page
-            // already received the key through the window proc, and every
-            // sink registered after ours (other mods' hotkeys) would
-            // otherwise act on a key that was typed into a text field. The
-            // event chain is relinked in place — the engine's own sinks run
-            // before ours and are unaffected (menu context handles them).
-            // Mouse events pass through; the gamepad is GamepadSink's, which
-            // runs before the engine's sinks (1.6.0).
-            RE::InputEvent* prev = nullptr;
-            for (auto* e = *a_events; e; ) {
-                RE::InputEvent* next = e->next;
-                const auto type = e->GetEventType();
-                if (type == RE::INPUT_EVENT_TYPE::kButton) {
-                    const auto* b = e->AsButtonEvent();
-                    if (!b) { prev = e; e = next; continue; }
-                    if (b->GetDevice() == RE::INPUT_DEVICE::kKeyboard) {
-                        const auto code = b->GetIDCode();
-                        bool consumed = false;   // toggle key / Escape / a bound hotkey: never typed
-                        if (b->IsDown()) {
-                            if (code == s_toggleKey.load()) { ToggleVisible(); consumed = true; }
-                            else if (focused && code == 0x01) {
-                                // Escape through the SINK: the window-proc
-                                // Escape needs OS focus (VR mirror window,
-                                // alt-tabbed game). Idempotent with it.
-                                if (EscapeCapturedByUiView()) {
-                                    // The page owns Escape (0.28.0). On VR the sink IS the
-                                    // key path, so hand it the key; on flat the window proc
-                                    // already queued it.
-                                    if (VR::IsVRRuntime()) {
-                                        QueueInput(WM_KEYDOWN, VK_ESCAPE, Input::SyntheticKeyLParam(VK_ESCAPE, false));
-                                        QueueInput(WM_KEYUP, VK_ESCAPE, Input::SyntheticKeyLParam(VK_ESCAPE, true));
-                                    }
-                                } else {
-                                    MgLog::info("Magelight: Escape via sink — leaving UI mode");
-                                    GameTask::Post([]() { SetUIMode(false); });
-                                }
-                                consumed = true;
-                            }
-                            else consumed = Api4::DispatchHotkey(code);   // v4 / manifest hotkey bindings
-                        } else if (code == s_toggleKey.load() || code == 0x01) {
-                            consumed = true;   // the release of a key we swallowed on press
-                        }
-                        // VR only: the window gets no key messages, so the page
-                        // is typed from the engine device instead. On flat the
-                        // window proc already does this — never both.
-                        // Presses and releases are noted outside UI mode too, so a key held
-                        // across an entry never repeats into a page that did not get its press.
-                        if (VR::IsLive()) {
-                            const bool deliver = focused && !consumed;
-                            if (b->IsDown()) {
-                                NoteVrKeyPress(code, deliver);
-                                if (deliver) QueueScancodeAsText(code, KeyPhase::Down);
-                            } else if (!b->IsPressed()) {
-                                NoteVrKeyPress(code, false);
-                                if (deliver) QueueScancodeAsText(code, KeyPhase::Up);
-                            } else if (deliver && VrKeyRepeatDue(code, b->HeldDuration())) {
-                                QueueScancodeAsText(code, KeyPhase::Repeat);
-                            }
-                        }
-                        if (focused) {
-                            // unlink: keys typed into a page stay in the page
-                            if (prev) prev->next = next;
-                            else *const_cast<RE::InputEvent**>(a_events) = next;
-                            e = next;
-                            continue;
-                        }
-                        prev = e; e = next;
-                        continue;
-                    }
-                    // VR controllers (kVivePrimary..kWMRSecondary): record the
-                    // edge for the VR presenter's laser (VR-3) and give the
-                    // headset a way OUT of UI mode — B/Y on either hand closes,
-                    // the VR twin of Escape. Events pass through untouched.
-                    {
-                        const int dev = static_cast<int>(b->GetDevice());
-                        if (dev >= static_cast<int>(RE::INPUT_DEVICE::kVivePrimary) &&
-                            dev <= static_cast<int>(RE::INPUT_DEVICE::kWMRSecondary)) {
-                            const auto vrcode = b->GetIDCode();
-                            VR::NoteButton(dev, vrcode, b->Value());   // analog LEVEL, not IsDown (see MagelightVR.h)
-                            if (focused && b->IsDown() && vrcode == RE::BSOpenVRControllerDevice::Keys::kBY) {
-                                // A mod that bound B/Y (bare or chorded) for the
-                                // UI-mode view owns open/close on it — its callback
-                                // fires from the hotkey tick, and running our exit
-                                // as well turned one Grip+B/Y into close + re-open
-                                // (SA, VR field log 2026-09-12 14:20). Everyone else
-                                // keeps the built-in way out.
-                                const auto uiView = static_cast<ViewId>(s_uiModeView.load());
-                                if (VR::ViewBindsButton(uiView, VR::kButtonApplicationMenu)) {
-                                    MgLog::info("Magelight: controller B/Y (device {}) — view {} binds it; built-in exit skipped", dev, uiView);
-                                } else {
-                                    MgLog::info("Magelight: controller B/Y (device {}) — leaving UI mode", dev);
-                                    GameTask::Post([]() { SetUIMode(false); });
-                                }
-                            }
-                            // M7: while a page is focused the trigger CLICKS the
-                            // panel (via the laser's queued WM_LBUTTON*) and must
-                            // not also swing the weapon — unlink it so no later
-                            // sink sees it. B/Y stays linked (its exit is queued
-                            // above); every other control passes through.
-                            if (focused && vrcode == RE::BSOpenVRControllerDevice::Keys::kTrigger) {
-                                if (prev) prev->next = next;
-                                else *const_cast<RE::InputEvent**>(a_events) = next;
-                                e = next;
-                                continue;
-                            }
-                            prev = e; e = next;
-                            continue;
-                        }
-                    }
-                    if (!focused || b->GetDevice() != RE::INPUT_DEVICE::kMouse) { prev = e; e = next; continue; }
-                    if (VR::IsLive()) { prev = e; e = next; continue; }   // VR: the laser is the only pointer
-                    using MK = RE::BSWin32MouseDevice::Key;
-                    const LPARAM pos = PackCursorPos();
-                    switch (b->GetIDCode()) {
-                    case MK::kLeftButton:
-                        if (b->IsDown()) { QueueInput(WM_LBUTTONDOWN, 0, pos); s_mouseDown.store(true); }
-                        else if (b->IsUp()) { QueueInput(WM_LBUTTONUP, 0, pos); s_mouseDown.store(false); }
-                        break;
-                    case MK::kRightButton:
-                        if (b->IsDown()) QueueInput(WM_RBUTTONDOWN, 0, pos);
-                        else if (b->IsUp()) QueueInput(WM_RBUTTONUP, 0, pos);
-                        break;
-                    case MK::kMiddleButton:
-                        if (b->IsDown()) QueueInput(WM_MBUTTONDOWN, 0, pos);
-                        else if (b->IsUp()) QueueInput(WM_MBUTTONUP, 0, pos);
-                        break;
-                    case MK::kButton3:   // the side buttons, back then forward (DIMOUSESTATE2 order)
-                    case MK::kButton4: {
-                        const WORD x = b->GetIDCode() == MK::kButton3 ? XBUTTON1 : XBUTTON2;
-                        if (b->IsDown()) {
-                            QueueInput(WM_XBUTTONDOWN, MAKEWPARAM(0, x), pos);
-                            static std::atomic<bool> s_logged{ false };
-                            if (!s_logged.exchange(true))
-                                MgLog::info("Magelight: mouse button {} pressed over a page (sent as {})",
-                                    b->GetIDCode() == MK::kButton3 ? 4 : 5, x == XBUTTON1 ? "back" : "forward");
-                        } else if (b->IsUp()) {
-                            QueueInput(WM_XBUTTONUP, MAKEWPARAM(0, x), pos);
-                        }
-                        break;
-                    }
-                    case MK::kWheelUp:
-                        if (b->IsDown()) QueueInput(WM_MOUSEWHEEL, MAKEWPARAM(0, WHEEL_DELTA), pos);
-                        break;
-                    case MK::kWheelDown:
-                        if (b->IsDown())
-                            QueueInput(WM_MOUSEWHEEL,
-                                MAKEWPARAM(0, static_cast<WORD>(-WHEEL_DELTA)), pos);
-                        break;
-                    default:
-                        break;
-                    }
-                } else if (focused && type == RE::INPUT_EVENT_TYPE::kMouseMove && !VR::IsLive()) {
-                    const auto* mm = e->AsMouseMoveEvent();
-                    QueueInput(WM_MOUSEMOVE, 0,
-                        PackCursorPos(mm ? mm->mouseInputX : 0, mm ? mm->mouseInputY : 0));
-                } else if (type == RE::INPUT_EVENT_TYPE::kThumbstick) {
-                    if (const auto* ts = e->AsThumbstickEvent()) {
-                        const int dev = static_cast<int>(ts->GetDevice());
-                        if (dev >= static_cast<int>(RE::INPUT_DEVICE::kVivePrimary) &&
-                            dev <= static_cast<int>(RE::INPUT_DEVICE::kWMRSecondary)) {
-                            VR::NoteThumbstick(dev, ts->xValue, ts->yValue);
-                            // M7: don't let the stick turn/move the player while a
-                            // page is focused (VR-3.1 will map it to scroll).
-                            if (focused) {
-                                if (prev) prev->next = next;
-                                else *const_cast<RE::InputEvent**>(a_events) = next;
-                                e = next;
-                                continue;
-                            }
-                        }
-                    }
-                }
-                prev = e; e = next;
-            }
-            return RE::BSEventNotifyControl::kContinue;
-        }
-    };
+    // The main input stage (Game::InputStage::kMain, after the engine's own sinks). While UI mode is on, keyboard
+    // button events END here: the page already received the key through the window proc, and every sink registered
+    // after ours (other mods' hotkeys) would otherwise act on a key that was typed into a text field. The event chain
+    // is relinked in place: the engine's own sinks run before ours and are unaffected (menu context handles them).
+    // Mouse events pass through; the gamepad is the pad stage's, which runs before the engine's sinks (1.6.0).
+    static bool s_batchFocused = false;   // this batch: UI mode on and drawing. The input job's thread.
 
-    // The gamepad layer's sink (1.6.0), put AHEAD of the engine's own input sinks (PrependEventSink): a pad event the
+    static bool OnMainInput(const Game::InputEvent& e)
+    {
+        using K = Game::InputEvent::Kind;
+        const bool focused = s_batchFocused;
+        if (e.kind == K::kKey) {
+            const auto code = e.code;
+            bool consumed = false;   // toggle key / Escape / a bound hotkey: never typed
+            if (e.down) {
+                if (code == s_toggleKey.load()) { ToggleVisible(); consumed = true; }
+                else if (focused && code == 0x01) {
+                    // Escape through the SINK: the window-proc Escape needs OS focus (VR mirror window, alt-tabbed
+                    // game). Idempotent with it.
+                    if (EscapeCapturedByUiView()) {
+                        // The page owns Escape (0.28.0). On VR the sink IS the key path, so hand it the key; on flat
+                        // the window proc already queued it.
+                        if (VR::IsVRRuntime()) {
+                            QueueInput(WM_KEYDOWN, VK_ESCAPE, Input::SyntheticKeyLParam(VK_ESCAPE, false));
+                            QueueInput(WM_KEYUP, VK_ESCAPE, Input::SyntheticKeyLParam(VK_ESCAPE, true));
+                        }
+                    } else {
+                        MgLog::info("Magelight: Escape via sink — leaving UI mode");
+                        GameTask::Post([]() { SetUIMode(false); });
+                    }
+                    consumed = true;
+                }
+                else consumed = Api4::DispatchHotkey(code);   // v4 / manifest hotkey bindings
+            } else if (code == s_toggleKey.load() || code == 0x01) {
+                consumed = true;   // the release of a key we swallowed on press
+            }
+            // VR only: the window gets no key messages, so the page is typed from the engine device instead. On flat
+            // the window proc already does this — never both. Presses and releases are noted outside UI mode too, so
+            // a key held across an entry never repeats into a page that did not get its press.
+            if (VR::IsLive()) {
+                const bool deliver = focused && !consumed;
+                if (e.down) {
+                    NoteVrKeyPress(code, deliver);
+                    if (deliver) QueueScancodeAsText(code, KeyPhase::Down);
+                } else if (!e.pressed) {
+                    NoteVrKeyPress(code, false);
+                    if (deliver) QueueScancodeAsText(code, KeyPhase::Up);
+                } else if (deliver && VrKeyRepeatDue(code, e.held)) {
+                    QueueScancodeAsText(code, KeyPhase::Repeat);
+                }
+            }
+            return focused;   // unlink: keys typed into a page stay in the page
+        }
+        if (e.kind == K::kVrButton) {
+            // VR controllers: record the edge for the VR presenter's laser (VR-3) and give the headset a way OUT of
+            // UI mode — B/Y on either hand closes, the VR twin of Escape.
+            VR::NoteButton(e.device, e.code, e.value);   // analog LEVEL, not the edge (see MagelightVR.h)
+            if (focused && e.down && e.vrMenuButton) {
+                // A mod that bound B/Y (bare or chorded) for the UI-mode view owns open/close on it — its callback
+                // fires from the hotkey tick, and running our exit as well turned one Grip+B/Y into close + re-open
+                // (SA, VR field log 2026-09-12 14:20). Everyone else keeps the built-in way out.
+                const auto uiView = static_cast<ViewId>(s_uiModeView.load());
+                if (VR::ViewBindsButton(uiView, VR::kButtonApplicationMenu)) {
+                    MgLog::info("Magelight: controller B/Y (device {}) — view {} binds it; built-in exit skipped", e.device, uiView);
+                } else {
+                    MgLog::info("Magelight: controller B/Y (device {}) — leaving UI mode", e.device);
+                    GameTask::Post([]() { SetUIMode(false); });
+                }
+            }
+            // M7: while a page is focused the trigger CLICKS the panel (via the laser's queued WM_LBUTTON*) and must
+            // not also swing the weapon. B/Y stays linked (its exit is queued above); every other control passes.
+            return focused && e.vrTrigger;
+        }
+        if (e.kind == K::kMouseButton) {
+            if (!focused || VR::IsLive()) return false;   // VR: the laser is the only pointer
+            using MB = Game::MouseButton;
+            const LPARAM pos = PackCursorPos();
+            switch (static_cast<MB>(e.code)) {
+            case MB::kLeft:
+                if (e.down) { QueueInput(WM_LBUTTONDOWN, 0, pos); s_mouseDown.store(true); }
+                else if (e.up) { QueueInput(WM_LBUTTONUP, 0, pos); s_mouseDown.store(false); }
+                break;
+            case MB::kRight:
+                if (e.down) QueueInput(WM_RBUTTONDOWN, 0, pos);
+                else if (e.up) QueueInput(WM_RBUTTONUP, 0, pos);
+                break;
+            case MB::kMiddle:
+                if (e.down) QueueInput(WM_MBUTTONDOWN, 0, pos);
+                else if (e.up) QueueInput(WM_MBUTTONUP, 0, pos);
+                break;
+            case MB::kBack:   // the side buttons
+            case MB::kForward: {
+                const WORD x = static_cast<MB>(e.code) == MB::kBack ? XBUTTON1 : XBUTTON2;
+                if (e.down) {
+                    QueueInput(WM_XBUTTONDOWN, MAKEWPARAM(0, x), pos);
+                    static std::atomic<bool> s_logged{ false };
+                    if (!s_logged.exchange(true))
+                        MgLog::info("Magelight: mouse button {} pressed over a page (sent as {})",
+                            x == XBUTTON1 ? 4 : 5, x == XBUTTON1 ? "back" : "forward");
+                } else if (e.up) {
+                    QueueInput(WM_XBUTTONUP, MAKEWPARAM(0, x), pos);
+                }
+                break;
+            }
+            case MB::kWheelUp:
+                if (e.down) QueueInput(WM_MOUSEWHEEL, MAKEWPARAM(0, WHEEL_DELTA), pos);
+                break;
+            case MB::kWheelDown:
+                if (e.down) QueueInput(WM_MOUSEWHEEL, MAKEWPARAM(0, static_cast<WORD>(-WHEEL_DELTA)), pos);
+                break;
+            default:
+                break;
+            }
+            return false;
+        }
+        if (e.kind == K::kMouseMove) {
+            if (focused && !VR::IsLive()) QueueInput(WM_MOUSEMOVE, 0, PackCursorPos(e.dx, e.dy));
+            return false;
+        }
+        if (e.kind == K::kVrStick) {
+            VR::NoteThumbstick(e.device, e.x, e.y);
+            return focused;   // M7: the stick does not turn or move the player while a page is focused
+        }
+        return false;
+    }
+
+    // The gamepad layer's stage (1.6.0, Game::InputStage::kPad), put AHEAD of the engine's own input sinks (PrependEventSink): a pad event the
     // router consumes is unlinked before MenuControls and PlayerControls see it, so the game never acts on a button
     // the page owns. The engine names pad buttons from the top input context, which while a page is open is the
     // Cursor Menu's: B never arrives as Cancel there, and the gameplay names it falls back to reach PlayerControls.
     // Every engine pad event passes the router whether or not a view holds the pad, or its press/release bookkeeping
     // breaks. Mouse events are only noted here (the device in use) and stay InputSink's.
-    class GamepadSink final : public RE::BSTEventSink<RE::InputEvent*> {
-    public:
-        static GamepadSink* GetSingleton()
-        {
-            static GamepadSink sink;
-            return &sink;
+    static bool OnPadInput(const Game::InputEvent& e)
+    {
+        using K = Game::InputEvent::Kind;
+        if (e.kind == K::kPadButton) {
+            if (s_gamepadTuning.trace && (e.down || e.up))
+                MgLog::info("Magelight: gamepad button {} value {:.2f} user event '{}' contexts [{}]",
+                    e.code, e.value, e.userEvent ? e.userEvent : "", Game::InputContextStackText());
+            const auto control = Gamepad::FromSkseKeycode(e.code);
+            NoteGamepadControl(control, e.value >= 0.1f);
+            return s_gamepadRouter.Button(control, e.value);
         }
-        RE::BSEventNotifyControl ProcessEvent(
-            RE::InputEvent* const* a_events, RE::BSTEventSource<RE::InputEvent*>*) override
-        {
-            GameTask::Scope pumpScope;   // posts from here go through the pump (MagelightGameTask.h)
-            if (!a_events || !BeginGamepadBatch(*a_events == nullptr)) return RE::BSEventNotifyControl::kContinue;
-            s_mouseLeftInBatch = false;
-            RE::InputEvent* prev = nullptr;
-            for (auto* e = *a_events; e; ) {
-                RE::InputEvent* next = e->next;
-                bool consumed = false;
-                const auto type = e->GetEventType();
-                if (type == RE::INPUT_EVENT_TYPE::kButton) {
-                    const auto* b = e->AsButtonEvent();
-                    if (b && b->GetDevice() == RE::INPUT_DEVICE::kGamepad) {
-                        if (s_gamepadTuning.trace && (b->IsDown() || b->IsUp()))
-                            MgLog::info("Magelight: gamepad button {} value {:.2f} user event '{}' contexts [{}]",
-                                b->GetIDCode(), b->Value(), b->QUserEvent().c_str() ? b->QUserEvent().c_str() : "",
-                                Game::InputContextStackText());
-                        const auto control = Gamepad::FromSkseKeycode(SKSE::InputMap::GamepadMaskToKeycode(b->GetIDCode()));
-                        NoteGamepadControl(control, b->Value() >= 0.1f);
-                        consumed = s_gamepadRouter.Button(control, b->Value());
-                    } else if (b && b->GetDevice() == RE::INPUT_DEVICE::kMouse && b->IsDown()) {
-                        if (b->GetIDCode() == RE::BSWin32MouseDevice::Key::kLeftButton) s_mouseLeftInBatch = true;
-                        s_gamepadRouter.OtherDeviceActivity();
-                        ReleaseGamepadCursorPress();   // before InputSink queues this button's own press
-                    }
-                } else if (type == RE::INPUT_EVENT_TYPE::kMouseMove) {
-                    const auto* mm = e->AsMouseMoveEvent();
-                    if (mm && (mm->mouseInputX || mm->mouseInputY)) s_gamepadRouter.OtherDeviceActivity();
-                } else if (type == RE::INPUT_EVENT_TYPE::kThumbstick) {
-                    const auto* ts = e->AsThumbstickEvent();
-                    if (ts && ts->GetDevice() == RE::INPUT_DEVICE::kGamepad)
-                        consumed = s_gamepadRouter.Stick(
-                            ts->IsLeft() ? Gamepad::Control::LeftStick : Gamepad::Control::RightStick, ts->xValue, ts->yValue);
-                }
-                if (consumed) {
-                    if (prev) prev->next = next;
-                    else *const_cast<RE::InputEvent**>(a_events) = next;
-                } else {
-                    prev = e;
-                }
-                e = next;
+        if (e.kind == K::kMouseButton) {
+            if (e.down) {
+                if (static_cast<Game::MouseButton>(e.code) == Game::MouseButton::kLeft) s_mouseLeftInBatch = true;
+                s_gamepadRouter.OtherDeviceActivity();
+                ReleaseGamepadCursorPress();   // before the main stage queues this button's own press
             }
-            EndGamepadBatch();
-            return RE::BSEventNotifyControl::kContinue;
+            return false;
         }
-    };
+        if (e.kind == K::kMouseMove) {
+            if (e.dx || e.dy) s_gamepadRouter.OtherDeviceActivity();
+            return false;
+        }
+        if (e.kind == K::kPadStick)
+            return s_gamepadRouter.Stick(e.leftStick ? Gamepad::Control::LeftStick : Gamepad::Control::RightStick, e.x, e.y);
+        return false;
+    }
+
+    bool GameHost::BeginInputBatch(InputStage stage, bool empty)
+    {
+        if (stage == InputStage::kPad) {
+            if (!BeginGamepadBatch(empty)) return false;
+            s_mouseLeftInBatch = false;
+            return true;
+        }
+        s_batchFocused = s_focused.load() && !s_renderDead.load();
+        return true;
+    }
+
+    bool GameHost::OnInputEvent(InputStage stage, const Game::InputEvent& e)
+    {
+        return stage == InputStage::kPad ? OnPadInput(e) : OnMainInput(e);
+    }
+
+    void GameHost::EndInputBatch(InputStage stage)
+    {
+        if (stage == InputStage::kPad) EndGamepadBatch();
+    }
 
     // Menu traffic while UI mode is on: which engine menus open and close
     // around us. The cursor only moves while a kUsesCursor menu is topmost,
@@ -12314,9 +12233,8 @@ float4 ps_straight(VSOut i) : SV_Target {
             CURSORINFO ci;
             if (WindowsCursorOverGame(ci) && s_windowsShown < 3) {
                 ++s_windowsShown;
-                const auto* mc = RE::MenuCursor::GetSingleton();
                 MgLog::warn("Magelight: Windows' own cursor shows over the game while a page holds the mouse "
-                                "(showCursorCount {}, {} cursor)", mc ? mc->GetRuntimeData().showCursorCount : INT_MIN,
+                                "(showCursorCount {}, {} cursor)", Game::CursorShowCount(),
                                 ci.hCursor == LoadCursor(nullptr, IDC_ARROW) ? "the arrow" : "another");
             }
             LogMenusOverPages(false);
@@ -12344,8 +12262,6 @@ float4 ps_straight(VSOut i) : SV_Target {
     // arrays (see the body) — skipping the read outright let the typed keys
     // replay into the game on unfocus.
     namespace {
-        using KeyboardPollFn = void(*)(RE::BSWin32KeyboardDevice*, float);
-        KeyboardPollFn s_origKeyboardPoll = nullptr;
         Input::LostKeys s_lostKeys;        // the poll's thread
         std::uint32_t   s_lostKeysSession = 0;
 
@@ -12406,90 +12322,61 @@ float4 ps_straight(VSOut i) : SV_Target {
                 MgLog::info("Magelight: keyboard device read answers {:#x}", static_cast<std::uint32_t>(hr));
         }
 
-        void Hook_KeyboardPoll(RE::BSWin32KeyboardDevice* self, float dt)
-        {
-            // VR (0.17.3): the mute is NOT applied. Typing, Escape and the
-            // close hotkey ride the window proc, which only delivers while
-            // the game window owns OS focus — and the SkyrimVR desktop mirror
-            // rarely does (field 2026-09-03: F10 opened the panel through the
-            // sink, the mute then silenced the only path that could close
-            // it). On VR the sink is the keyboard path: it handles Escape
-            // and the view's own hotkey below and still unlinks every key
-            // for the sinks after ours.
-            if (s_focused.load() && !s_renderDead.load() && !VR::IsVRRuntime()) {
-                // MUTED — but never idle. The engine reads DirectInput's BUFFERED
-                // event queue (GetDeviceData, ten at a time) and applies it to
-                // curState; a skipped Poll leaves every key typed into a page
-                // queued in DirectInput, and the first real Poll after unfocus
-                // replayed the lot into the game (field 2026-09-06: search-box
-                // keystrokes opened journal/map/etc. the moment the menu closed).
-                // Drain the queue ourselves and apply each event to BOTH state
-                // arrays: the engine's held-key picture stays truthful, its
-                // unmute diff has nothing to fire, and no button event is ever
-                // generated for a key typed into a page. Both arrays carry
-                // static offset asserts in CommonLib. (0.27.0)
-                if (self) {
-                    const std::uint64_t now = GetTickCount64();
-                    // A key in the session's first read may already have been through the window, before Begin.
-                    const auto session = s_keySession.load();
-                    const bool firstRead = session != s_lostKeysSession;
-                    if (firstRead) {
-                        s_lostKeysSession = session;
-                        s_lostKeys.Begin(s_windowKeyPresses.load());
-                        LogKeyFocus("at UI mode entry");
-                    }
-                    auto& rd = self->GetRuntimeData();
-                    if (auto* dev = reinterpret_cast<REX::W32::IDirectInputDevice8A*>(rd.dInputDevice)) {
-                        REX::W32::DIDEVICEOBJECTDATA buf[32];
-                        for (int guard = 0; guard < 16; ++guard) {
-                            std::uint32_t n = 32;
-                            const auto hr = dev->GetDeviceData(sizeof(REX::W32::DIDEVICEOBJECTDATA), buf, &n, 0);
-                            LogKeyDeviceRead(static_cast<std::int32_t>(hr));
-                            if (hr < 0 || n == 0) break;   // not acquired / input lost: nothing to drain
-                            for (std::uint32_t i = 0; i < n; ++i) {
-                                const std::uint32_t k = buf[i].ofs;
-                                if (k >= 0x100) continue;
-                                const bool down = (buf[i].data & 0x80) != 0;
-                                rd.curState[k] = rd.prevState[k] = down ? 0x80 : 0;
-                                if (!firstRead) s_lostKeys.Note(static_cast<std::uint8_t>(k), down, now);
-                            }
-                            if (n < 32) break;
-                        }
-                    }
-                    if (s_keyFallback) {
-                        const bool heard = s_lostKeys.WindowHeard();
-                        s_lostKeys.Poll(s_windowKeyPresses.load(), now, PassLostKey);
-                        if (!heard && s_lostKeys.WindowHeard() && s_lostKeys.Passed() > 0)
-                            MgLog::info("Magelight: the window hears keys again, after {} passed on",
-                                            s_lostKeys.Passed());
-                    }
-                }
-                return;
-            }
-            if (s_origKeyboardPoll) s_origKeyboardPoll(self, dt);
-        }
+    }
 
-        void InstallKeyboardMute()
-        {
-            static bool s_done = false;
-            if (s_done) return;
-            s_done = true;
-            // NOT ON VR (0.19.2). The mute exists to stop a key typed into a
-            // page reaching other mods, and on VR it is already skipped in
-            // Hook_KeyboardPoll (0.17.3: the window gets no key messages there,
-            // so the sink IS the typing path). Installing it anyway left a
-            // permanent vtable patch on a VR runtime for no behaviour at all —
-            // and a vtable write is the one thing in our always-on path that
-            // could corrupt memory if the address-library id resolved wrongly.
-            // The sink's unlink still contains keys while a page is focused.
-            if (Game::IsVR()) {
-                MgLog::info("Magelight: keyboard device poll NOT hooked (VR — the sink is the typing path)");
-                return;
-            }
-            REL::Relocation<std::uintptr_t> vtbl{ RE::VTABLE_BSWin32KeyboardDevice[0] };
-            s_origKeyboardPoll = reinterpret_cast<KeyboardPollFn>(vtbl.write_vfunc(0x2, &Hook_KeyboardPoll));
-            MgLog::info("Magelight: keyboard device poll hooked (muted while UI mode is on)");
+    // The muted poll's reports (Game::InstallKeyboardMute). VR (0.17.3): the mute is NOT applied. Typing, Escape and
+    // the close hotkey ride the window proc, which only delivers while the game window owns OS focus, and the
+    // SkyrimVR desktop mirror rarely does (field 2026-09-03: F10 opened the panel through the sink, the mute then
+    // silenced the only path that could close it). On VR the sink is the keyboard path: it handles Escape and the
+    // view's own hotkey and still unlinks every key for the sinks after ours.
+    bool GameHost::KeyboardMuted() { return s_focused.load() && !s_renderDead.load() && !VR::IsVRRuntime(); }
+
+    static std::uint64_t s_mutedPollNow = 0;       // the poll's thread
+    static bool          s_mutedFirstRead = false;
+
+    void GameHost::OnMutedPollBegin()
+    {
+        s_mutedPollNow = GetTickCount64();
+        // A key in the session's first read may already have been through the window, before Begin.
+        const auto session = s_keySession.load();
+        s_mutedFirstRead = session != s_lostKeysSession;
+        if (s_mutedFirstRead) {
+            s_lostKeysSession = session;
+            s_lostKeys.Begin(s_windowKeyPresses.load());
+            LogKeyFocus("at UI mode entry");
         }
+    }
+
+    void GameHost::OnKeyDeviceRead(std::int32_t hr) { LogKeyDeviceRead(hr); }
+
+    void GameHost::OnMutedKey(std::uint8_t scancode, bool down)
+    {
+        if (!s_mutedFirstRead) s_lostKeys.Note(scancode, down, s_mutedPollNow);
+    }
+
+    void GameHost::OnMutedPollEnd()
+    {
+        if (!s_keyFallback) return;
+        const bool heard = s_lostKeys.WindowHeard();
+        s_lostKeys.Poll(s_windowKeyPresses.load(), s_mutedPollNow, PassLostKey);
+        if (!heard && s_lostKeys.WindowHeard() && s_lostKeys.Passed() > 0)
+            MgLog::info("Magelight: the window hears keys again, after {} passed on", s_lostKeys.Passed());
+    }
+
+    // NOT ON VR (0.19.2). The mute exists to stop a key typed into a page reaching other mods, and on VR it is
+    // already skipped (KeyboardMuted): installing it anyway left a permanent vtable patch on a VR runtime for no
+    // behaviour at all. The sink's unlink still contains keys while a page is focused.
+    static void InstallKeyboardMute()
+    {
+        static bool s_done = false;
+        if (s_done) return;
+        s_done = true;
+        if (Game::IsVR()) {
+            MgLog::info("Magelight: keyboard device poll NOT hooked (VR — the sink is the typing path)");
+            return;
+        }
+        if (Game::InstallKeyboardMute())
+            MgLog::info("Magelight: keyboard device poll hooked (muted while UI mode is on)");
     }
 
     void RegisterInputSink()
@@ -12500,9 +12387,7 @@ float4 ps_straight(VSOut i) : SV_Target {
         // only shields the sinks that come AFTER ours.
         static bool s_registered = false;
         if (s_registered) return;
-        if (auto* mgr = RE::BSInputDeviceManager::GetSingleton()) {
-            mgr->AddEventSink(InputSink::GetSingleton());
-            mgr->PrependEventSink(GamepadSink::GetSingleton());   // ahead of MenuControls and PlayerControls
+        if (Game::InstallInput()) {   // the pad stage ahead of MenuControls and PlayerControls, the main one after
             s_registered = true;
             MgLog::info("Magelight: input sink registered (Page Up toggles UI mode)");
         }

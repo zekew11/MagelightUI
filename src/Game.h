@@ -194,6 +194,59 @@ namespace Magelight::Game
 
     /// The game's cursor sprite as the log describes it: shows, the sprite draws; movie, the movie read. Game thread.
     std::string DescribeCursorSprite(bool* shows = nullptr, const void** movie = nullptr);
+
+    // ── Input (area 11) ─────────────────────────────────────────────────────
+
+    /// The engine's menu cursor (what a page's pointer follows, invariant 6), in back-buffer pixels. False when the
+    /// cursor object does not exist yet.
+    bool CursorPosition(float& x, float& y);
+    void SetCursorPosition(float x, float y);
+
+    /// The engine's cursor show count (INT_MIN when unknown) and whether the mouse is read non-exclusively. Logs only.
+    int  CursorShowCount();
+    bool MouseIsBackground();
+
+    /// The pad as the engine last read it: connected and enabled, and its XInput state.
+    struct PadState
+    {
+        bool          connected = false;
+        std::uint16_t buttons = 0;
+        std::uint8_t  leftTrigger = 0, rightTrigger = 0;
+        std::int16_t  lx = 0, ly = 0, rx = 0, ry = 0;
+    };
+    PadState ReadGamepad();
+
+    /// One engine input event, engine-free. Buttons carry the engine's edge flags: down (pressed this event),
+    /// up (released this event), pressed (held now).
+    enum class MouseButton : std::uint32_t { kLeft, kRight, kMiddle, kBack, kForward, kWheelUp, kWheelDown, kOther };
+    struct InputEvent
+    {
+        enum class Kind : std::uint8_t { kKey, kMouseButton, kMouseMove, kPadButton, kPadStick, kVrButton, kVrStick, kOther };
+        Kind          kind = Kind::kOther;
+        int           device = 0;     // the engine's device number (VR: which controller)
+        std::uint32_t code = 0;       // key: DirectInput scancode; mouse: MouseButton; pad: the extenders' pad keycode
+                                      // (266 D-pad up .. 281); VR: the engine's controller button id
+        float         value = 0.0f;   // a button's level
+        float         held = 0.0f;    // seconds a button has been held
+        bool          down = false, up = false, pressed = false;
+        int           dx = 0, dy = 0;               // mouse move
+        float         x = 0.0f, y = 0.0f;           // stick
+        bool          leftStick = false;            // pad stick
+        bool          vrMenuButton = false;         // VR: B/Y (the application menu button)
+        bool          vrTrigger = false;            // VR: the trigger
+        const char*   userEvent = nullptr;          // the engine's name for the button (trace only)
+    };
+
+    /// Registers the input sinks: the pad stage ahead of the engine's own sinks, the main stage after them
+    /// (GameHost::BeginInputBatch / OnInputEvent / EndInputBatch). False when there is no device manager yet (it
+    /// exists from kInputLoaded). Once.
+    bool InstallInput();
+
+    /// Hooks the keyboard device's poll, which is skipped while GameHost::KeyboardMuted: no keyboard button event
+    /// then exists anywhere in the engine (invariant 17). The skipped poll still drains the device's buffered events
+    /// into the engine's key state (GameHost::OnMuted*), or the keys typed into a page replay into the game after.
+    /// Flat only. True once installed.
+    bool InstallKeyboardMute();
 }
 
 // What the engine tells the host: defined in the host (Magelight.cpp), called by the game's implementation.
@@ -239,4 +292,22 @@ namespace Magelight::GameHost
     /// The engine asked to hide the cursor menu: true keeps it open (Game::InstallCursorPin). On the thread processing
     /// UI messages: atomics and the menu stack only.
     bool KeepCursorMenuOpen();
+
+    /// The two input stages (Game::InstallInput): kPad runs ahead of the engine's sinks, kMain after them.
+    enum class InputStage : std::uint8_t { kPad, kMain };
+
+    /// A batch of engine input events, on whichever thread the engine's input job runs, one dispatch at a time. Begin
+    /// false: the batch passes untouched (no OnInputEvent, no End). OnInputEvent true: the event is unlinked, so no
+    /// sink after this stage sees it.
+    bool BeginInputBatch(InputStage stage, bool empty);
+    bool OnInputEvent(InputStage stage, const Game::InputEvent& e);
+    void EndInputBatch(InputStage stage);
+
+    /// The keyboard poll is muted now (Game::InstallKeyboardMute). The poll's thread.
+    bool KeyboardMuted();
+    /// A muted poll: begin, each read's result (an HRESULT), each drained key, end.
+    void OnMutedPollBegin();
+    void OnKeyDeviceRead(std::int32_t hr);
+    void OnMutedKey(std::uint8_t scancode, bool down);
+    void OnMutedPollEnd();
 }
