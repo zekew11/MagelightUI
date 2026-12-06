@@ -9,10 +9,29 @@ storage session, the same UI-mode mutex and hotkey rules as a DLL.
 
 The same script and functions, bound through F4SE, with these differences until Phase 10 rewrites this page:
 
-- **No events yet.** Fallout 4 has no SKSE ModEvent, so the events below (host events, `RegisterListener`'s
-  `Magelight_JS_<name>`, `EvalAsync`'s result) are not delivered: those functions are accepted and the deliveries
-  are dropped, with one log line. The planned route is F4SE's `RegisterForExternalEvent`, with the same event
-  names (PortingPlan.md D7).
+- **Events ride F4SE's external events**, not ModEvents, with the same names (`Magelight_<Event>`,
+  `Magelight_JS_<name>`, `Magelight_JSResult` / `Magelight_JSError`; PortingPlan.md D7). A script object (a quest
+  script is the usual one; a global script cannot) registers with F4SE's
+  `RegisterForExternalEvent("Magelight_ViewDomReady", "OnMlDomReady")`, and the callback is a function taking
+  exactly `(string strArg, int view)`: `strArg` as on Skyrim, `view` the view id (Skyrim's `numArg`). A callback
+  with other parameters is never called, and only the Papyrus log says so. Every registered script hears every
+  mod's events, so check `strArg`. F4SE keeps the registrations in its co-save: register once (in `OnInit`), not on
+  every load. Views and listeners still last for the game session only, so create them again after every game
+  start (a player `ReferenceAlias`'s `OnPlayerLoadGame`, or lazily as the demo does). Compiling a call to
+  `RegisterForExternalEvent` needs F4SE's script sources on the import path (`Data\Scripts\Source`, where F4SE
+  installs its full `ScriptObject.psc`); `build.ps1` finds them there or in `MAGELIGHT_F4SE_SCRIPTS`.
+
+  ```papyrus
+  Scriptname MyModQuest extends Quest
+
+  Event OnInit()
+      RegisterForExternalEvent("Magelight_JS_save", "OnMlSave")
+  EndEvent
+
+  Function OnMlSave(string strArg, int view)
+      Debug.Notification("The page saved: " + strArg)
+  EndFunction
+  ```
 - **Strings pass through the game's string pool, which ignores case.** An argument equal but for case to a
   string the game already holds arrives in that spelling (`"hello"` came in as `"Hello"`). Give JavaScript
   functions and listeners distinctive names, and pass case-sensitive data in a `Call`'s argument.
@@ -22,8 +41,9 @@ The same script and functions, bound through F4SE, with these differences until 
   `Plugin.esp|0xFormID` is not played on Fallout 4 (logged once).
 - The script is flagged `Native` (`Scriptname Magelight Native Hidden`), as Fallout 4's compiler requires.
   Compile against `Institute_Papyrus_Flags.flg` and the base sources (`Data\Scripts\Source\Base\Base.zip`).
-- `examples/Magelight.ScriptDemo` is a mod made of a manifest, a page and a script
-  (`cgf "MagelightScriptDemo.Run"`).
+- `examples/Magelight.ScriptDemo` is a mod made of a manifest, a page, a script and a light plugin
+  (`MagelightScriptDemo.esp`, written by its `esp/make_esp.py`) whose start-game-enabled quest hears the events:
+  `cgf "MagelightScriptDemo.Run"`, then `Open` (UI mode; the page's button sends to Papyrus) and `Ask` (EvalAsync).
 
 ## Minimal mod
 

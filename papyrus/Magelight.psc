@@ -15,10 +15,22 @@ Scriptname Magelight Native Hidden
  JavaScript names (Call, RegisterListener) distinctive, or pass case-sensitive data
  in the argument of a Call.
 
- Host events (ViewDomReady, ViewLoadFailed, ViewReloaded, ViewDestroyed, UIModeEntered,
- UIModeExited, FocusDenied, DisplayResized, RenderDead, UIModeRefused), the replies of
- EvalAsync and the messages of RegisterListener do NOT reach scripts on Fallout 4 yet:
- those functions are accepted, and their deliveries are dropped (one log line).
+ Host events arrive through F4SE's external events. On any script object (a quest
+ script is the usual one), register once, e.g. in OnInit:
+   RegisterForExternalEvent("Magelight_ViewDomReady", "OnMlDomReady")
+   Function OnMlDomReady(string strArg, int view)
+ The callback takes exactly (string strArg, int view): one with other parameters is
+ never called, and nothing says so but the Papyrus log. strArg = the modId, or
+ modId|detail where the event carries text; view = the view id. Every registered
+ script hears every mod's events, so check strArg. F4SE keeps registrations in its
+ co-save, so they survive save and load. Compiling RegisterForExternalEvent needs
+ F4SE's script sources (its ScriptObject.psc) on the import path.
+ Events: ViewDomReady, ViewLoadFailed, ViewReloaded, ViewDestroyed, UIModeEntered,
+ UIModeExited, FocusDenied, DisplayResized, RenderDead, UIModeRefused.
+
+ JS -> Papyrus: RegisterListener(view, "save") then in the page window.save("payload");
+ arrives as event Magelight_JS_save (strArg = payload). Listeners, like views, last
+ for the game session: register them again after every game start.
 
  Papyrus -> JS: Call(view, "setState", json) invokes window.setState(json).}
 
@@ -57,8 +69,8 @@ Function ReloadView(int view) Global Native
 Function Call(int view, string functionName, string argument = "") Global Native
 ; Evaluate raw JavaScript on the page (fire and forget; exceptions only reach the log).
 Function Eval(int view, string script) Global Native
-; Evaluate and get the value back, as event Magelight_JSResult (token|result) or Magelight_JSError
-; (token|exception) for the view. token is yours to match. Not delivered on Fallout 4 yet.
+; Evaluate and get the value back, as event Magelight_JSResult (strArg = token|result) or
+; Magelight_JSError (token|exception) for the view. token is yours to match.
 Function EvalAsync(int view, string script, string token = "") Global Native
 ; action: 1 toggle UI mode, 2 toggle UI mode (paused), 3 toggle visible, 0 unbind.
 ; dxScancode is the DirectInput scan code (Home = 199). The host's toggle key (PageUp = 201 by
@@ -83,8 +95,8 @@ bool Function SetCursor(int view, string cursorState, string imagePath, float ho
     int height = 0, bool press = false) Global Native
 ; Every state cleared: back to the manifest's default cursor or the host cursor.
 Function ClearCursor(int view) Global Native
-; Expose window.<name>(payload) on the page; each call raises event Magelight_JS_<name> (not
-; delivered on Fallout 4 yet). "magelight" and names starting "__" belong to the host's page script: false.
+; Expose window.<name>(payload) on the page; each call raises event Magelight_JS_<name>.
+; "magelight" and names starting "__" belong to the host's page script: false.
 bool Function RegisterListener(int view, string name) Global Native
 string Function GetLastError(string modId) Global Native
 ; Play a UI sound through the game's audio (a page cannot: Ultralight has no media stack). Names:

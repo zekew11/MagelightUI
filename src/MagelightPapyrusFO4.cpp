@@ -8,14 +8,19 @@
 // game id that path reaches is one 0.7 checked (overlay patch 0003 for the game heap). Strings arrive through the
 // string pool, so an argument equal but for case to a pooled string arrives in the pool's spelling (0.7).
 //
-// Events (PortingPlan.md D7): Fallout 4 has no SKSE ModEvent. Every host event and every JS-to-Papyrus message goes
-// through DeliverToScripts, on the game thread, with the Skyrim tier's name, string and number; until D7 is built it
-// delivers nothing and says so once in the log.
+// Events (PortingPlan.md D7, docs/FO4_RESEARCH.md D7): Fallout 4 has no SKSE ModEvent, so they ride F4SE's external
+// events. A script calls F4SE's RegisterForExternalEvent("Magelight_<Event>", "Callback") (kept in F4SE's cosave);
+// every host event and JS-to-Papyrus message goes through DeliverToScripts on the game thread, which walks F4SE's
+// GetExternalEventRegistrations and calls each callback with the VM's DispatchMethodCall, giving
+// (string strArg, int view): the Skyrim tier's event names, strArg and view. A callback with other parameters is
+// accepted by the VM and never runs (the d7-events spike). The VM is the one F4SE passes to RegisterFuncs, checked
+// by Game::CheckPapyrusVm (GameVM::GetSingleton has no AE id).
 
 #include <F4SE/F4SE.h>
 #include <RE/Bethesda/ActiveEffect.h>   // BSScriptUtil.h names ActiveEffect without including it
 #include <RE/Bethesda/BSScriptUtil.h>
 
+#include "Game.h"
 #include "Magelight.h"
 #include "MagelightGameTask.h"
 #include "MagelightApi4.h"
@@ -67,17 +72,62 @@ namespace Magelight::Papyrus {
             return Anchor::TopLeft;
         }
 
-        // Game thread. The one place host events reach scripts: `name` is the Skyrim tier's ModEvent name
-        // (Magelight_<Event>, Magelight_JS_<listener>, Magelight_JSResult / Magelight_JSError), `str` its strArg and
-        // `num` its numArg (the view id). D7 decides how Fallout 4 delivers them; until then nothing is sent.
-        void DeliverToScripts(const std::string& name, const std::string& str, float num)
+        // The VM F4SE passed to RegisterFuncs, once Game::CheckPapyrusVm accepted it; null: events are not delivered.
+        std::atomic<RE::BSScript::IVirtualMachine*> s_vm{ nullptr };
+
+        struct Delivery
         {
-            (void)str;
-            (void)num;
-            static std::atomic<bool> s_said{ false };
-            if (!s_said.exchange(true))
-                MgLog::info("Magelight[papyrus]: '{}' not delivered - host events do not reach Papyrus on Fallout 4 yet "
-                            "(this line is logged once)", name);
+            RE::BSScript::IVirtualMachine* vm;
+            const std::string*             str;
+            std::int32_t                   view;
+            int                            found = 0;
+            int                            accepted = 0;
+        };
+
+        // F4SE calls this for each registration of the event, inside GetExternalEventRegistrations (its lock held):
+        // nothing here may throw back into F4SE.
+        void F4SEAPI OnRegistrant(std::uint64_t handle, const char* script, const char* callback, void* data) noexcept
+        {
+            auto* d = static_cast<Delivery*>(data);
+            ++d->found;
+            try {
+                const std::string str = *d->str;
+                const std::int32_t view = d->view;
+                if (d->vm->DispatchMethodCall(
+                        handle, Str_t(script ? script : ""), Str_t(callback ? callback : ""),
+                        [str, view](RE::BSScrapArray<RE::BSScript::Variable>& out) {
+                            out = RE::BSScript::detail::PackVariables(Str_t(str), view);
+                            return true;
+                        },
+                        nullptr))
+                    ++d->accepted;
+            } catch (...) {}
+        }
+
+        // Game thread. The one place host events reach scripts: `name` is the event (Magelight_<Event>,
+        // Magelight_JS_<listener>, Magelight_JSResult / Magelight_JSError), `str` its strArg and `view` the view id.
+        // Each event name's first delivery is logged, with how many scripts it reached.
+        void DeliverToScripts(const std::string& name, const std::string& str, std::int32_t view)
+        {
+            auto* const vm = s_vm.load();
+            const auto* papyrus = F4SE::GetPapyrusInterface();
+            if (!vm || !papyrus) {
+                static std::atomic<bool> s_said{ false };
+                if (!s_said.exchange(true))
+                    MgLog::warn("Magelight[papyrus]: '{}' not delivered - the Papyrus VM was not accepted (see above); "
+                                "no host event reaches scripts this session (logged once)", name);
+                return;
+            }
+            Delivery d{ vm, &str, view };
+            papyrus->GetExternalEventRegistrations(name, &d, OnRegistrant);
+            static std::mutex s_mx;
+            static std::set<std::string> s_logged;
+            {
+                std::lock_guard<std::mutex> lk(s_mx);
+                if (s_logged.size() >= 256 || !s_logged.insert(name).second) return;
+            }
+            MgLog::info("Magelight[papyrus]: first '{}' (view {}): {} script(s) registered, {} call(s) dispatched", name, view,
+                        d.found, d.accepted);
         }
 
         // Game thread (CallbackThread::GameThread). `user` is the mod's slug from SlugHandle (mods do not
@@ -101,7 +151,7 @@ namespace Magelight::Papyrus {
             }
             std::string str = modId;
             if (ev->detail && *ev->detail) { str += '|'; str += ev->detail; }
-            DeliverToScripts(std::string("Magelight_") + name, str, static_cast<float>(ev->view));
+            DeliverToScripts(std::string("Magelight_") + name, str, static_cast<std::int32_t>(ev->view));
         }
 
         // Render thread (JS context) -> game thread. `user` is the listener's name from NameHandle.
@@ -110,7 +160,7 @@ namespace Magelight::Papyrus {
             const std::string name = *static_cast<const std::string*>(user);
             const std::string arg = argument ? argument : "";
             Magelight::GameTask::Post([name, arg, view]() {
-                DeliverToScripts("Magelight_JS_" + name, arg, static_cast<float>(view));
+                DeliverToScripts("Magelight_JS_" + name, arg, static_cast<std::int32_t>(view));
             });
         }
 
@@ -124,8 +174,8 @@ namespace Magelight::Papyrus {
             const std::string r = result ? result : "";
             const std::string e = exception ? exception : "";
             Magelight::GameTask::Post([tok, r, e, view]() {
-                if (e.empty()) DeliverToScripts("Magelight_JSResult", tok + "|" + r, static_cast<float>(view));
-                else DeliverToScripts("Magelight_JSError", tok + "|" + e, static_cast<float>(view));
+                if (e.empty()) DeliverToScripts("Magelight_JSResult", tok + "|" + r, static_cast<std::int32_t>(view));
+                else DeliverToScripts("Magelight_JSError", tok + "|" + e, static_cast<std::int32_t>(view));
             });
         }
 
@@ -491,6 +541,7 @@ namespace Magelight::Papyrus {
         bool F4SEAPI RegisterFuncs(RE::BSScript::IVirtualMachine* vm)
         {
             if (!vm) return false;
+            if (Game::CheckPapyrusVm(vm)) s_vm = vm;
             int registered = 0;
             const auto reg = [&](std::string_view name, auto fn) {
                 vm->BindNativeMethod(kScript, name, fn);

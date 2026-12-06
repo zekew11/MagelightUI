@@ -91,6 +91,8 @@ foreach ($pair in @(@(".", "*.pex", "Magelight.pex"), @("Source\User", "*.psc", 
         $mine | Move-Item -Destination $to
     }
 }
+# So do their plugins (build.ps1 -Examples stages examples\<ModId>\*.esp at the Data root).
+Get-ChildItem $runtime -File -Filter "*.esp" | Move-Item -Destination $ex
 
 # What the runtime zip must still hold once the tools are out of it.
 foreach ($must in @("F4SE\Plugins\Magelight\license\EULA.txt", "F4SE\Plugins\Magelight\views\keyboard\index.html",

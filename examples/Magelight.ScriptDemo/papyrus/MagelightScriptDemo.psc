@@ -1,7 +1,9 @@
 Scriptname MagelightScriptDemo Hidden
-{A Magelight mod made only of a manifest (Data/Magelight/Magelight.ScriptDemo/manifest.json), a page and
- this script: it creates a view, calls into its page and plays a vanilla UI sound. From the console:
-   cgf "MagelightScriptDemo.Run"          create (once) and show the view, call the page, play "ok"
+{A Magelight mod made of a manifest (Data/Magelight/Magelight.ScriptDemo/manifest.json), a page, this script and
+ a quest (MagelightScriptDemo.esp, MagelightScriptDemoQuest.psc) that hears Magelight's events. From the console:
+   cgf "MagelightScriptDemo.Run"          create (once a session) and show the view, call the page, play "ok"
+   cgf "MagelightScriptDemo.Open"         give the page the cursor (UI mode): click "Send to Papyrus", Escape closes
+   cgf "MagelightScriptDemo.Ask"          EvalAsync on the page: the quest shows the answer
    cgf "MagelightScriptDemo.Hide"         hide it, play "close"
    cgf "MagelightScriptDemo.Sound" "open"  play a sound by name (a built-in or a UI*/ITM* EditorID)
    cgf "MagelightScriptDemo.Info"         the host's version and state, as a notification}
@@ -10,11 +12,15 @@ string Function ModId() Global
     return "Magelight.ScriptDemo"
 EndFunction
 
-; The demo's view: the one an earlier Run created, else a new one (hidden until shown).
+; The demo's view: the one created earlier this session, else a new one (hidden until shown). Views and listeners
+; last for the game session, so a new view gets its listener here.
 int Function DemoView() Global
     int view = Magelight.FindView(ModId(), "demo-panel")
     if view == 0
-        view = Magelight.CreateView(ModId(), "demo-panel", "views/demo/index.html", 80, 360, 360, 150, "hud", "top-left", true, false)
+        view = Magelight.CreateView(ModId(), "demo-panel", "views/demo/index.html", 80, 360, 360, 170, "hud", "top-left", false, false)
+        if view != 0
+            Magelight.RegisterListener(view, "mlDemoSend")
+        endif
     endif
     return view
 EndFunction
@@ -30,6 +36,23 @@ Function Run() Global
     Magelight.Call(view, "mlDemoSet", "Hello from Papyrus, game time " + Utility.GetCurrentGameTime())
     Magelight.PlaySound(view, "ok")
     Debug.Notification("Magelight script demo: view " + view + " shown")
+EndFunction
+
+Function Open() Global
+    int view = DemoView()
+    if view != 0
+        Magelight.ShowView(view, true)
+        if !Magelight.RequestUIMode(view)
+            Debug.Notification("Magelight script demo: UI mode refused: " + Magelight.GetLastError(ModId()))
+        endif
+    endif
+EndFunction
+
+Function Ask() Global
+    int view = Magelight.FindView(ModId(), "demo-panel")
+    if view != 0
+        Magelight.EvalAsync(view, "document.title + ', ' + document.querySelectorAll('*').length + ' elements'", "title")
+    endif
 EndFunction
 
 Function Hide() Global

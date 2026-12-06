@@ -14,8 +14,35 @@ spike found). The project rules are in `CLAUDE.md`.
 | 4 keyboard, text and IME | done 2026-12-06 (the Japanese IME not run: user skipped it) |
 | 5 gamepad | **deferred**: the user has no controller; spike 0.3 never ran one, and the pad stage sees every pad event, so it waits for a real XInput pad rather than being ported blind |
 | 6 main-menu and loading-screen pages | done 2026-12-06 |
-| 7 Papyrus, manifest, sounds and messages | done 2026-12-06 (events wait for D7) |
-| **D7 events to Papyrus, then 8 composite modes and compatibility** | **next: the user decides D7 (research below)** |
+| 7 Papyrus, manifest, sounds and messages | done 2026-12-06 |
+| D7 events to Papyrus | decided 2026-12-06 (F4SE external events, spike passed); built, **the in-game run next** |
+| **8 composite modes and compatibility** | after the D7 run |
+
+### D7 events to Papyrus (built 2026-12-06, not yet run in game)
+
+Decided with the user: F4SE's external events, callback `(string strArg, int view)`. The spike
+`spikes/fo4/d7-events` passed on AE (`docs/FO4_RESEARCH.md` D7: delivery, a dispatch from an F4SE task, survival
+across save and load; a callback with the wrong parameters is accepted and never runs). Commits `13bb0f3`, `f6c57ca`.
+
+Built into the host:
+- `MagelightPapyrusFO4.cpp` `DeliverToScripts`: walks F4SE's `GetExternalEventRegistrations` and calls each with the
+  VM's `DispatchMethodCall` (handle form, slot 0x2E), packing `(BSFixedString strArg, int32 view)`. The VM is the one
+  F4SE passes to `RegisterFuncs`, kept only once `Game::CheckPapyrusVm` (`GameFO4.cpp`) found its vtable (AE id
+  614600) and slot 0x2E (id 2315167) where expected; otherwise one warning and no delivery. Each event name's
+  first delivery logs how many scripts it reached.
+- `papyrus/Magelight.psc` and `docs/PAPYRUS.md` say how to subscribe.
+- `examples/Magelight.ScriptDemo`: `MagelightScriptDemo.esp` (light, written by `esp/make_esp.py`, committed) holds a
+  start-game-enabled, run-once quest with `MagelightScriptDemoQuest.psc`, which registers in `OnInit` for
+  ViewDomReady, UIModeExited, `Magelight_JS_mlDemoSend` and `Magelight_JSResult`. The page has a "Send to Papyrus"
+  button; the script gained `Open` (UI mode) and `Ask` (EvalAsync).
+- `build.ps1 -Examples` compiles example scripts with F4SE's installed sources (`Data\Scripts\Source`, or
+  `MAGELIGHT_F4SE_SCRIPTS`) on the import path and stages each example's `.esp` at the Data root; `package.ps1`
+  moves it into the examples zip.
+
+**The run (exit):** with `MagelightScriptDemo.esp` enabled, `Run` shows the page and the quest's ViewDomReady
+callback calls the page back ("Page ready: ..."); `Open` + the button reaches the quest (a notification, the OK
+sound, "Papyrus heard: click 1" on the page); Escape gives "UI mode closed"; `Ask` gives "EvalAsync answered:
+title|...". After a save and reload (a new session), the same without the quest registering again.
 
 ### Phase 7 (done 2026-12-06)
 
@@ -319,14 +346,17 @@ Carried from Phase 2 (still open unless marked):
 
 ## Deployed right now
 
-The build of commit `81e6d8d` (built with `build.ps1 -Examples`) is in the MO2 mod "Magelight FO4 Spikes": `F4SE\`,
-`Interface\`, `Magelight\` (the example manifest mods) and `Scripts\` (`Magelight.pex`, `MagelightScriptDemo.pex`).
+The D7 build (built with `build.ps1 -Examples`) is in the MO2 mod "Magelight FO4 Spikes": `F4SE\`,
+`Interface\`, `Magelight\` (the example manifest mods), `Scripts\` (`Magelight.pex`, `MagelightScriptDemo.pex`,
+`MagelightScriptDemoQuest.pex`) and `MagelightScriptDemo.esp` at the mod's root (the user enables it in MO2). The D7 spike
+(`MgSpikeD7.dll`, its scripts and `MgSpikeD7.esp`) is there too; it only answers its own test events.
 The deployed Badge manifest is the repo's again. `F4SE\Plugins\Magelight\Magelight.json` in that mod is `{ "demoViews": true }` (the runtime-dir fallback,
 used because there is no `My Games\Fallout4\F4SE\Magelight.json`; keep test settings in the mod, not the Documents
 folder, and put them back after a run). Test-only manifest edits go on the deployed copy, never the repo's.
 
 Deploy (game closed, `Get-Process Fallout4`): robocopy `C:\b\mgl\stage\F4SE`, `\Interface`, `\Magelight` and `\Scripts` into
-the mod's folders of the same names (`/E`; exit codes 1-3 are success), keeping the mod's `Magelight.json`; then
+the mod's folders of the same names (`/E`; exit codes 1-3 are success), keeping the mod's `Magelight.json`, and the
+stage's `*.esp` into the mod's root; then
 compare `Magelight.dll`'s hash with the stage's. The demo hotkeys: Page Up the app (UI mode), F6 the example badge,
 F7 the example panel (a text box), Home the example drawer (it takes Home from AAF, whose default key it is), F11
 the note.

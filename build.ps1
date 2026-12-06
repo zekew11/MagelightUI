@@ -347,7 +347,16 @@ foreach ($cand in $gameDirs) {
     if (-not (Test-Path -LiteralPath $cand)) { continue }
     $exe = Join-Path $cand "Papyrus Compiler\PapyrusCompiler.exe"
     $zip = Join-Path $cand "Data\Scripts\Source\Base\Base.zip"
-    if ((Test-Path -LiteralPath $exe) -and (Test-Path -LiteralPath $zip)) { $pcExe = $exe; $pcZip = $zip; break }
+    if ((Test-Path -LiteralPath $exe) -and (Test-Path -LiteralPath $zip)) { $pcExe = $exe; $pcZip = $zip; $pcGame = $cand; break }
+}
+# F4SE's script sources, for the examples' scripts (RegisterForExternalEvent, docs/PAPYRUS.md): MAGELIGHT_F4SE_SCRIPTS,
+# else F4SE's install in the game folder (Data\Scripts\Source: its full ScriptObject.psc, beside Base\). Magelight.psc
+# does not need them.
+$pcF4se = $null
+foreach ($cand in @($env:MAGELIGHT_F4SE_SCRIPTS, $(if ($pcExe) { Join-Path $pcGame "Data\Scripts\Source" }))) {
+    if (-not $cand) { continue }
+    $so = Join-Path $cand "ScriptObject.psc"
+    if ((Test-Path -LiteralPath $so) -and (Select-String -LiteralPath $so -Pattern "RegisterForExternalEvent" -Quiet)) { $pcF4se = $cand; break }
 }
 if ($pcExe) {
     $pcBase = Join-Path $buildDir "papyrus-base"
@@ -408,6 +417,8 @@ if (Test-Path $inspSrc) {
 if (-not $Examples) {
     Remove-Item (Join-Path $buildDir "stage\Magelight") -Recurse -Force -ErrorAction SilentlyContinue
 }
+# The examples' plugins are the only plugins a stage holds: a build stages them again or not at all.
+Get-ChildItem (Join-Path $buildDir "stage") -File -Filter "*.esp" -ErrorAction SilentlyContinue | Remove-Item -Force
 # they are dev/demo surfaces, not something every user should see.
 if ($Examples) {
     $exSrc = Join-Path $PSScriptRoot "examples"
@@ -443,15 +454,27 @@ if ($Examples) {
             if (-not $pcExe) { Write-Warning ("example {0}: no Papyrus compiler - its scripts are NOT staged" -f $_.Name); return }
             foreach ($exPsc in (Get-ChildItem $exPap -Filter "*.psc")) {
                 $exLog = Join-Path $buildDir ("papyrus_" + $exPsc.BaseName + ".log")
-                cmd /c "`"$pcExe`" $($exPsc.BaseName) -f=Institute_Papyrus_Flags.flg `"-i=$exPap;$PSScriptRoot\papyrus;$pcBase`" `"-o=$pexDir`" > `"$exLog`" 2>&1"
+                # F4SE's sources come before the base ones, so its ScriptObject.psc is the one the compiler reads.
+                $exImports = @($exPap, (Join-Path $PSScriptRoot "papyrus")) + @($pcF4se | Where-Object { $_ }) + @($pcBase)
+                cmd /c "`"$pcExe`" $($exPsc.BaseName) -f=Institute_Papyrus_Flags.flg `"-i=$($exImports -join ';')`" `"-o=$pexDir`" > `"$exLog`" 2>&1"
                 if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $pexDir ($exPsc.BaseName + ".pex")))) {
-                    throw ("Papyrus compile failed: {0} (see {1})" -f $exPsc.FullName, $exLog)
+                    $why = if ($pcF4se) { "" } else { " - F4SE's script sources were not found (install F4SE's scripts or set MAGELIGHT_F4SE_SCRIPTS)" }
+                    throw ("Papyrus compile failed: {0} (see {1}){2}" -f $exPsc.FullName, $exLog, $why)
                 }
                 Copy-Item $exPsc.FullName -Destination $pscDir -Force
                 Write-Host ("  example {0}: {1}.pex compiled" -f $_.Name, $exPsc.BaseName)
             }
         }
-        Get-ChildItem $exDst -Recurse -Directory -Force | Where-Object { $_.Name -in @("node_modules", "src", "scripts", "papyrus", ".vite") } |
+        # An example's plugin (examples\<ModId>\*.esp) -> the Data root (the stage's root); package.ps1 moves it to the
+        # examples zip.
+        Get-ChildItem $exSrc -Directory | ForEach-Object {
+            Get-ChildItem $_.FullName -File -Filter "*.esp" | ForEach-Object {
+                Copy-Item $_.FullName -Destination (Join-Path $buildDir "stage") -Force
+                Remove-Item (Join-Path (Join-Path $exDst $_.Directory.Name) $_.Name) -Force -ErrorAction SilentlyContinue
+                Write-Host ("  example {0}: {1} staged" -f $_.Directory.Name, $_.Name)
+            }
+        }
+        Get-ChildItem $exDst -Recurse -Directory -Force | Where-Object { $_.Name -in @("node_modules", "src", "scripts", "papyrus", "esp", ".vite") } |
             Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
         Get-ChildItem $exDst -Recurse -File -Force | Where-Object { $_.Name -in @("package.json", "package-lock.json", "vite.config.ts", "tsconfig.json", "index.html") -and $_.Directory.Parent.FullName -eq $exDst } |
             Remove-Item -Force -ErrorAction SilentlyContinue

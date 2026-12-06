@@ -610,6 +610,44 @@ namespace Magelight::Game
         return false;
     }
 
+    // ── Papyrus events (D7; docs/FO4_RESEARCH.md D7, run in the d7-events spike) ────────────────────────────
+
+    namespace
+    {
+        // BSScript::Internal::VirtualMachine's vtable and its slot 0x2E target, DispatchMethodCall(handle, objName,
+        // funcName, args, callback): the AE ids of +0x28FB520 (0.7) and +0x211CEB0 (D7), found by offset in the AE bin.
+        constexpr std::uint64_t kVtPapyrusVmId = 614600;
+        constexpr std::uint64_t kVmDispatchMethodCallId = 2315167;
+        constexpr int kSlotDispatchMethodCall = 0x2E;
+
+        bool ReadVmSlot(const void* vm, std::uintptr_t& vtable, std::uintptr_t& slot) noexcept
+        {
+            __try {
+                vtable = *static_cast<const std::uintptr_t*>(vm);
+                slot = reinterpret_cast<const std::uintptr_t*>(vtable)[kSlotDispatchMethodCall];
+                return true;
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                return false;
+            }
+        }
+    }
+
+    bool CheckPapyrusVm(const void* vm) noexcept
+    {
+        if (!vm) return false;
+        const std::uintptr_t wantVt = Resolve("Papyrus VM vtable", kVtPapyrusVmId);
+        const std::uintptr_t wantSlot = Resolve("VirtualMachine::DispatchMethodCall", kVmDispatchMethodCallId);
+        std::uintptr_t vt = 0, slot = 0;
+        const bool read = ReadVmSlot(vm, vt, slot);
+        const bool ok = read && wantVt && wantSlot && vt == wantVt && slot == wantSlot;
+        try {
+            if (ok) MgLog::info("Magelight[papyrus]: the VM's DispatchMethodCall is where expected (slot 0x2E)");
+            else MgLog::error("Magelight[papyrus]: the VM is not the one expected (vtable {:#x}, slot 0x2E {:#x}; want {:#x}, "
+                              "{:#x}) - host events will not reach scripts", vt, slot, wantVt, wantSlot);
+        } catch (...) {}
+        return ok;
+    }
+
     // ── Game state and the menu stack (Phase 3: UI 4796314, its menu stack at +0x190, pause count +0x1E0;
     //    ControlMap 4799307, text-entry count +0x140) ────────────────────────────────────────────────────
 

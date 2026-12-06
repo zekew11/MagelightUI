@@ -64,6 +64,11 @@ namespace Magelight::Game
     /// Game thread. Skyrim's MagelightSound.cpp plays by FormID and never calls it.
     bool PlayMenuSound(const char* editorId);
 
+    /// Fallout 4 only (MagelightPapyrusFO4.cpp): true when `vm`, the pointer F4SE passes to the natives' register
+    /// callback, is the game's Papyrus VM with DispatchMethodCall (handle form) in vtable slot 0x2E, the call the host
+    /// sends events to scripts through (docs/FO4_RESEARCH.md D7). Any thread; logs what it found.
+    bool CheckPapyrusVm(const void* vm) noexcept;
+
     // ── Game state and the menu stack (area 6) ──────────────────────────────
 
     /// The engine menus the host names. Their engine names come from MenuName.
