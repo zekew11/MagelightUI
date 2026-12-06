@@ -95,6 +95,9 @@ namespace Magelight::Api4 {
     // the debounce window is swallowed so a key seen by both cannot close and
     // reopen in one press.
     bool DispatchHotkey(std::uint32_t dxScancode, const char* source = "sink");
+    /// An engine menu, the console or the game's text entry is up: a key may close a page, never open one
+    /// (invariant 15). Game thread.
+    bool EngineBlocksHotkey(ViewId view);
     // The gated toggle a hotkey performs, keyed by VIEW — marshals to the game
     // thread and applies the engine-menu/console/text-entry gates and the
     // "while focused only this view's own key closes" rule. Shared by the

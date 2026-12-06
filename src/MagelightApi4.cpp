@@ -1313,19 +1313,17 @@ namespace Magelight::Api4 {
         return Result::Ok;
     }
 
-    namespace {
-        // A hotkey must never OPEN over an engine menu, the console, or a
-        // text field the game owns; closing is always allowed.
-        bool EngineBlocksHotkey(ViewId view)
-        {
-            namespace Game = Magelight::Game;
-            // The main menu pauses the game and a main-menu page opens over it, but over nothing else: a second
-            // pause is another menu on top of it, or the load.
-            if (Game::GameIsPaused() && !(Magelight::ViewOpensAtMainMenu(view) && Game::PauseCount() <= 1)) return true;
-            if (Game::IsMenuOpen(Game::Menu::kConsole)) return true;
-            if (Game::InputMenuOpen()) return true;   // Fallout 4: the Pip-Boy, terminals (they do not pause)
-            return Game::TextEntryCount() > 0;
-        }
+    // A hotkey must never OPEN over an engine menu, the console, or a text field the game owns; closing is always
+    // allowed (invariant 15). The host's toggle key asks it too.
+    bool EngineBlocksHotkey(ViewId view)
+    {
+        namespace Game = Magelight::Game;
+        // The main menu pauses the game and a main-menu page opens over it, but over nothing else: a second
+        // pause is another menu on top of it, or the load.
+        if (Game::GameIsPaused() && !(Magelight::ViewOpensAtMainMenu(view) && Game::PauseCount() <= 1)) return true;
+        if (Game::IsMenuOpen(Game::Menu::kConsole)) return true;
+        if (Game::InputMenuOpen()) return true;   // Fallout 4: the Pip-Boy, terminals (they do not pause)
+        return Game::TextEntryCount() > 0;
     }
 
     std::string ViewLabel(ViewId view)

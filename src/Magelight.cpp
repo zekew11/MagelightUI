@@ -11745,7 +11745,11 @@ float4 ps_straight(VSOut i) : SV_Target {
                 const float rawLen  = std::sqrt(static_cast<float>(dx * dx + dy * dy));
                 const float menuLen = std::sqrt(static_cast<float>(
                     (mx - s_lastMenuX) * (mx - s_lastMenuX) + (my - s_lastMenuY) * (my - s_lastMenuY)));
-                if (rawLen > 0.0f && menuLen > 0.0f) {
+                // A jump is not movement: the engine places MenuCursor anew when its menu opens, and a first small
+                // delta then read as a scale near the clamp, so the scale grew at every UI-mode entry where the
+                // cursor never moves under the mouse (Fallout 4, 2026-12-05: 2.35, 3.50, 4.47).
+                const bool jump = menuLen > 4.0f * rawLen + 16.0f;
+                if (rawLen > 0.0f && menuLen > 0.0f && !jump) {
                     const float r = std::clamp(menuLen / rawLen, 0.1f, 10.0f);
                     s_deltaScale = 0.85f * s_deltaScale + 0.15f * r;
                 }
@@ -12430,6 +12434,10 @@ float4 ps_straight(VSOut i) : SV_Target {
             const ViewId target = static_cast<ViewId>(s_toggleView.load());
             if (!IsViewValid(target)) {
                 MgLog::info("Magelight: toggle ignored — no toggle view registered");
+                return;
+            }
+            if (Api4::EngineBlocksHotkey(target)) {   // invariant 15: the toggle key opens over no engine menu either
+                MgLog::info("Magelight: toggle ignored — an engine menu, the console or text entry is open");
                 return;
             }
             s_uiModeView.store(target);

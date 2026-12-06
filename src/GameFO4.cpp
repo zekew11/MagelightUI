@@ -1446,28 +1446,12 @@ namespace Magelight::Game
         }
 
         ULONGLONG UnmutedAt() noexcept;
-        constexpr ULONGLONG kSwallowAfterMs = 300;   // see SwallowAfterUnmute
-
-        // The keyboard events the game gets in the 3 s after UI mode ends: what a closing key turned into (the Pause
-        // Menu opened after one page's Escape and not another's, 2026-12-05).
-        void TraceAfterUnmute(GameHost::InputStage stage, const RawEvent& r) noexcept
-        {
-            if (r.type != kEvButton || r.device != kDevKeyboard || stage != GameHost::InputStage::kPad) return;
-            const ULONGLONG at = UnmutedAt();
-            if (!at || GetTickCount64() - at > 3000) return;
-            static std::atomic<int> s_left{ 40 };
-            if (s_left.fetch_sub(1) <= 0) return;
-            try {
-                MgLog::info("Magelight: after UI mode: key vk 0x{:02X} value {:.0f} held {:.2f} event '{}' ({} ms){}", r.id,
-                            r.value, r.held, r.userEvent, GetTickCount64() - at,
-                            r.value != 0.0f && r.held == 0.0f && GetTickCount64() - at < kSwallowAfterMs ? " - taken out" : "");
-            } catch (...) {}
-        }
 
         // The closing key (2026-12-05): a tap that ended before the device's Poll resumed was still emitted then, as a
         // press and a release ('Pause', the Pause Menu), so the "only the net change" of 0.3b does not always hold. A
         // keyboard press in the first kSwallowAfterMs after the mute ends is the close's own key (or one typed into the
         // page with it): it and its release are taken out of the queue before any receiver, in the pad stage.
+        constexpr ULONGLONG kSwallowAfterMs = 300;
         std::atomic<std::uint64_t> s_swallowed[4] = {};   // virtual keys whose release is still to be taken out
 
         bool SwallowAfterUnmute(const RawEvent& r) noexcept
@@ -1496,15 +1480,7 @@ namespace Magelight::Game
                 for (int i = 0; ev && i < kMaxEvents; ++i) {
                     RawEvent r;
                     if (!ReadEvent(ev, r)) break;
-                    TraceAfterUnmute(stage, r);
                     const bool swallow = stage == GameHost::InputStage::kPad && SwallowAfterUnmute(r);
-                    if (swallow) {
-                        static std::atomic<int> s_left{ 30 };
-                        if (s_left.fetch_sub(1) > 0)
-                            MgLog::info("Magelight: after UI mode: vk 0x{:02X} {} - {} (queue {:p})", r.id,
-                                        r.value != 0.0f ? "press" : "release", prev ? "unlinked" : "the queue's head, typed none",
-                                        static_cast<const void*>(head));
-                    }
                     if (swallow || GameHost::OnInputEvent(stage, Translate(r)))
                         DropEvent(prev, ev, r.next, r.type);
                     else prev = ev;
@@ -1591,7 +1567,7 @@ namespace Magelight::Game
         Poll_t s_origKeyboardPoll = nullptr;
         std::atomic<ULONGLONG> s_mutedUntil{ 0 };   // 0: no tail; else the tail's last moment
         std::atomic<bool> s_wasMuted{ false };
-        std::atomic<ULONGLONG> s_unmutedAt{ 0 };    // when the mute last ended (the tail's log, the stages' trace)
+        std::atomic<ULONGLONG> s_unmutedAt{ 0 };    // when the mute last ended (SwallowAfterUnmute)
 
         bool AnyKeyDown() noexcept
         {
@@ -1621,10 +1597,6 @@ namespace Magelight::Game
             if (!until) return false;
             if (now < until && AnyKeyDown()) return true;
             s_mutedUntil.store(0);
-            static std::atomic<int> s_left{ 20 };
-            if (s_left.fetch_sub(1) > 0)
-                MgLog::info("Magelight: keyboard poll resumes {} ms after UI mode ended{}", now - s_unmutedAt.load(),
-                            now >= until ? " (a key still down at the cap)" : "");
             return false;
         }
 
