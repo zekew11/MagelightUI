@@ -17,9 +17,10 @@ spike found). The project rules are in `CLAUDE.md`.
 | 7 Papyrus, manifest, sounds and messages | done 2026-12-06 |
 | D7 events to Papyrus | done 2026-12-06 (F4SE external events) |
 | 8 composite modes and compatibility | done 2026-12-06 (ENB, ReShade, upscalers, frame generation, Smooth Motion, overlays: untested, listed so) |
-| **9 hardening and tests** | **in progress**: kits, desktop tools and stack runs done 2026-12-06; **the soak next** |
+| 9 hardening and tests | done 2026-12-06 but the soak, **deferred by the user** (open items) |
+| **10 docs, header and release** | **next** |
 
-### Phase 9 (in progress, 2026-12-06)
+### Phase 9 (done 2026-12-06, the soak deferred)
 
 Done:
 - **In-game plugins on F4SE** (`eedcc05`): `tools/ingame/MgTestPlugin.h` gives MgA11yTest and MgPageRootTest their
@@ -45,7 +46,7 @@ Done:
   3440x1440) fits. The guard's raise is untested in game here; `lowmemory-test` checks its rules. No default changed:
   there is no Fallout 4 field data yet.
 
-Next: the soak (about two hours, ~50 quick save / load cycles, Main Menu loads, a New Game, pages opened and left to
+Deferred by the user (2026-12-06), to come back to: the soak (about two hours, ~50 quick save / load cycles, Main Menu loads, a New Game, pages opened and left to
 hibernate), then read the whole log. The deployed mod holds the kits (`Magelight\MgStackTest`, `Magelight\MgLoadTest`,
 `MgPageRootTest\`, `F4SE\Plugins\MgA11yTest.dll`, `MgPageRootTest.dll`) and `Magelight.json` is
 `{ "demoViews": true, "hotkeys": { "MgStackTest/test": "F8" } }`.
@@ -461,6 +462,12 @@ Layouts confirmed on AE: RendererData (device +0x48, window 0 at +0x58: hwnd +0,
 freeze-background / freeze-pause counts (0.4).
 
 ## Open items carried forward
+
+- **Phase 9's soak (deferred by the user):** about two hours of play, ~50 quick save / load cycles, Main Menu loads, a
+  New Game, pages opened and left to hibernate; then read the whole log (memory over time, faults, stalls, each load
+  boundary). The protocol is in the Phase 9 section.
+- **Low-memory guard in game:** not raisable on the user's PC (page files can grow by 91 GB); needs a PC short of
+  commit.
 
 - **Phase 5 (deferred):** the gamepad stage (pad codes, the B close, `s_heldPad`, `EndControlsHold`) needs a real
   XInput pad; spike 0.3's gamepad questions are open too.
