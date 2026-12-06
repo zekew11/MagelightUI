@@ -88,6 +88,47 @@ to the plugin, the page uses `window.magelight.send(name, arg)` and
 `v4()->InvokeJS(view, "window.foo(...)")` or the typed `EvalJS`, and receive
 with `v4()->RegisterJSListenerEx(view, "name", cb, user)`.
 
+## On Fallout 4 (the `fo4-port` build)
+
+The header, the structs and every rule below are the same; the plugin around them is an F4SE one, built on
+CommonLibF4. Its skeleton (the in-game test plugins use it, `tools/ingame/MgTestPlugin.h`):
+
+```cpp
+static void OnMessage(F4SE::MessagingInterface::Message* m)
+{
+    if (m->type != F4SE::MessagingInterface::kGameDataReady) return;
+    // kGameDataReady arrives on a thread of F4SE's, not the main thread: Magelight's calls are fine here
+    // (any thread may call them); anything RE:: goes through v4()->PostGameTask.
+    ...   // acquire and create views as above
+}
+
+F4SE_EXPORT constinit auto F4SEPlugin_Version = []() noexcept {
+    F4SE::PluginVersionData data{};
+    data.PluginVersion({ 1, 0, 0, 0 });
+    data.PluginName("MyMod");
+    data.UsesAddressLibrary(true);
+    data.IsLayoutDependent(true);
+    data.CompatibleVersions({ F4SE::RUNTIME_1_11_240 });   // the Anniversary runtimes your build supports
+    return data;
+}();
+
+F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* f4se)
+{
+    F4SE::Init(f4se);
+    F4SE::GetMessagingInterface()->RegisterListener(OnMessage);
+    return true;
+}
+```
+
+- **Game tasks.** F4SE runs its task queue on game job threads too, in play as well as in loads, so an F4SE
+  `AddTask` of your own may run off the main thread. `PostGameTask` and `GameThread` events never do: the host
+  holds what lands elsewhere for the main thread's next frame. Never post a task from inside itself again: F4SE
+  drains the queue until it is empty, so the main thread spins for good.
+- **Paths.** The runtime is `Data\F4SE\Plugins\Magelight\`, the log `My Games\Fallout4\F4SE\Magelight.log`, and
+  `AddPageRoot` refuses `Data\F4SE` and `Data\F4SE\Plugins` where Skyrim's refuses the SKSE folders.
+- **Hotkeys** are refused over any menu that takes input (the Pip-Boy, terminals, containers, the console), not
+  only over the ones that pause, since most of Fallout 4's do not.
+
 ## The rules that bite
 
 - **Threads.** Only your `onEvent` (and the wrapper's `onClose`/`onError`)
