@@ -162,6 +162,38 @@ namespace Magelight::Game
 
     /// The engine's input-context stack, bottom to top, for the gamepad trace. Read without a lock.
     std::string InputContextStackText();
+
+    // ── The game's cursor (area 9) ──────────────────────────────────────────
+    // While a page holds the mouse, Magelight draws its own cursor; the game's sprite must not draw over the pages,
+    // and the game's cursor menu must stay open (it moves the engine's cursor position). Each hook is installed at
+    // most once, from the hook install (kDataLoaded); the host's answers come from GameHost::Cursor*.
+
+    /// Hides the cursor menu's movie in its own update while GameHost::CursorHeldByPage, and shows it again after
+    /// (VR too). True once installed.
+    bool InstallCursorHide();
+
+    /// Skips the cursor menu's draw while GameHost::SkipCursorDraw says so. Flat only. True once installed.
+    bool InstallCursorDrawSkip();
+
+    /// Refuses the engine's hide of the cursor menu while GameHost::KeepCursorMenuOpen says so (another menu opening
+    /// over a page makes the engine close and rebuild it). True once installed.
+    bool InstallCursorPin();
+
+    /// InstallCursorHide is in force: the movie is hidden in the cursor menu's own update.
+    bool CursorHiddenInAdvance();
+
+    /// The cursor menu reopened: the movie the update hook sees may be a new one at the old address.
+    void MarkCursorMovieStale();
+
+    /// The fallback for InstallCursorHide (nothing once it is in force): hides (or shows) the cursor sprite from a
+    /// game task. Flat only.
+    void HideVanillaCursor(bool hide);
+
+    /// The cursor movie last hidden while a page held the mouse, compared, never read.
+    const void* HiddenCursorMovie();
+
+    /// The game's cursor sprite as the log describes it: shows, the sprite draws; movie, the movie read. Game thread.
+    std::string DescribeCursorSprite(bool* shows = nullptr, const void** movie = nullptr);
 }
 
 // What the engine tells the host: defined in the host (Magelight.cpp), called by the game's implementation.
@@ -194,4 +226,17 @@ namespace Magelight::GameHost
 
     /// Right after the engine's end-of-frame call (Game::InstallEngineEndHook).
     void OnEngineFrameEnd();
+
+    /// A page holds the mouse: the game's cursor sprite is hidden (Game::InstallCursorHide).
+    bool CursorHeldByPage();
+
+    /// The cursor menu is about to draw: true skips the draw (Game::InstallCursorDrawSkip). Main thread.
+    bool SkipCursorDraw();
+
+    /// Whether skipped draws are in force now (for the log's description of the sprite).
+    bool CursorDrawSkipped();
+
+    /// The engine asked to hide the cursor menu: true keeps it open (Game::InstallCursorPin). On the thread processing
+    /// UI messages: atomics and the menu stack only.
+    bool KeepCursorMenuOpen();
 }

@@ -519,6 +519,166 @@ namespace Magelight::Game
         if (auto* cm = RE::ControlMap::GetSingleton()) cm->AllowTextInput(on);
     }
 
+    namespace
+    {
+        // The cursor movie last hidden while a page holds the mouse (the AdvanceMovie hook, or the fallback
+        // HideVanillaCursor), compared, never read: the hook shows that movie again afterwards, and the fallback's
+        // watchdog warns when it draws again, while a rebuilt Cursor Menu (a new movie, shown) is only hidden again.
+        std::atomic<const void*> s_hiddenCursorMovie{ nullptr };
+        // The Cursor Menu reopened, so the movie the hook sees may be a new one at the old address.
+        std::atomic<bool> s_cursorRootStale{ false };
+
+        // VR: the root shows again (another writer: SeverActions before 1.6.1 restores it when its own page closes,
+        // even with another mod's page up). Read every 15th advance, on the advance's own thread.
+        bool CursorRootShown(RE::GFxMovieView* movie)
+        {
+            static std::uint32_t s_n = 0;
+            if (!REL::Module::IsVR() || ++s_n % 15) return false;
+            RE::GFxValue visible;
+            return movie->GetVariable(&visible, "_root._visible") && visible.IsBool() && visible.GetBool();
+        }
+        void SetCursorRootHidden(RE::GFxMovieView* movie, bool hide)
+        {
+            if (!REL::Module::IsVR()) return;
+            movie->SetVariableDouble("_root._alpha", hide ? 0.0 : 100.0);
+            movie->SetVariable("_root._visible", RE::GFxValue(!hide));
+        }
+
+        // The Cursor Menu's own AdvanceMovie hides its movie while a page holds UI mode and shows it again after, as
+        // PrismaUI does, so the movie's state is only changed where the game updates it, never from a task (a mod
+        // reads it from its input hook, and two threads in the movie at once crash). The hide is set after the
+        // advance: the game shows the movie again earlier in the frame, and nothing between the advance and the
+        // menu's PostDisplay does. PrismaUI's own hook on this slot sets visibility before its call through, so ours
+        // is last in either order. On VR the root is made transparent too, once per movie (the engine never resets
+        // the root), as SeverActions 4.5 does for its own pages, the one hide of the VR quill known to work.
+        using CursorAdvanceMovieFn = void (*)(RE::IMenu*, float, std::uint32_t);
+        CursorAdvanceMovieFn s_origCursorAdvanceMovie = nullptr;
+        void Hook_CursorAdvanceMovie(RE::IMenu* self, float interval, std::uint32_t currentTime)
+        {
+            if (s_origCursorAdvanceMovie) s_origCursorAdvanceMovie(self, interval, currentTime);
+            RE::GFxMovieView* movie = self ? self->uiMovie.get() : nullptr;
+            if (!movie) return;
+            if (GameHost::CursorHeldByPage()) {
+                if (movie->GetVisible()) movie->SetVisible(false);
+                const bool stale = s_cursorRootStale.exchange(false);
+                if (s_hiddenCursorMovie.exchange(movie) != movie || stale || CursorRootShown(movie))
+                    SetCursorRootHidden(movie, true);
+            } else if (s_hiddenCursorMovie.load() == movie) {
+                movie->SetVisible(true);
+                SetCursorRootHidden(movie, false);
+                s_hiddenCursorMovie.store(nullptr);
+            }
+        }
+
+        // The game draws its cursor in the Cursor Menu's PostDisplay (a kCustomRendering menu).
+        using CursorPostDisplayFn = void (*)(RE::IMenu*);
+        CursorPostDisplayFn s_origCursorPostDisplay = nullptr;
+        void Hook_CursorPostDisplay(RE::IMenu* self)
+        {
+            if (GameHost::SkipCursorDraw()) return;
+            if (s_origCursorPostDisplay) s_origCursorPostDisplay(self);
+        }
+
+        // Only kHide is refused, as PrismaUI does for its own focus; kForceHide always passes.
+        using CursorProcessMessageFn = RE::UI_MESSAGE_RESULTS (*)(RE::IMenu*, RE::UIMessage&);
+        CursorProcessMessageFn s_origCursorProcessMessage = nullptr;
+        RE::UI_MESSAGE_RESULTS Hook_CursorProcessMessage(RE::IMenu* self, RE::UIMessage& msg)
+        {
+            if (msg.type == RE::UI_MESSAGE_TYPE::kHide && GameHost::KeepCursorMenuOpen())
+                return RE::UI_MESSAGE_RESULTS::kIgnore;
+            return s_origCursorProcessMessage ? s_origCursorProcessMessage(self, msg) : RE::UI_MESSAGE_RESULTS::kPassOn;
+        }
+    }
+
+    bool InstallCursorHide()
+    {
+        if (s_origCursorAdvanceMovie) return true;
+        REL::Relocation<std::uintptr_t> vtbl{ RE::VTABLE_CursorMenu[0] };
+        s_origCursorAdvanceMovie = reinterpret_cast<CursorAdvanceMovieFn>(vtbl.write_vfunc(0x5, &Hook_CursorAdvanceMovie));
+        return s_origCursorAdvanceMovie != nullptr;
+    }
+
+    bool InstallCursorDrawSkip()
+    {
+        if (REL::Module::IsVR()) return false;
+        if (s_origCursorPostDisplay) return true;
+        REL::Relocation<std::uintptr_t> vtbl{ RE::VTABLE_CursorMenu[0] };
+        s_origCursorPostDisplay = reinterpret_cast<CursorPostDisplayFn>(vtbl.write_vfunc(0x6, &Hook_CursorPostDisplay));
+        return s_origCursorPostDisplay != nullptr;
+    }
+
+    bool InstallCursorPin()
+    {
+        if (s_origCursorProcessMessage) return true;
+        REL::Relocation<std::uintptr_t> vtbl{ RE::VTABLE_CursorMenu[0] };
+        s_origCursorProcessMessage =
+            reinterpret_cast<CursorProcessMessageFn>(vtbl.write_vfunc(0x4, &Hook_CursorProcessMessage));
+        return s_origCursorProcessMessage != nullptr;
+    }
+
+    bool CursorHiddenInAdvance() { return s_origCursorAdvanceMovie != nullptr; }
+
+    void MarkCursorMovieStale() { s_cursorRootStale.store(true); }
+
+    const void* HiddenCursorMovie() { return s_hiddenCursorMovie.load(); }
+
+    // The CursorMenu stays open while UI mode is on (it drives the MenuCursor position) but its sprite must not draw.
+    // The sprite is the menu's movie, whose root is made transparent (flat only): the engine re-shows the movie itself
+    // every frame, which made GFxMovieView::SetVisible blink, but never touches the root's own _alpha/_visible, and a
+    // reskinned cursor movie hides the same way. Never MenuCursor::SetCursorVisibility here: its show is a forced
+    // ShowCursor(TRUE) loop, not a restore of the earlier state.
+    void HideVanillaCursor(bool hide)
+    {
+        if (REL::Module::IsVR() || CursorHiddenInAdvance()) return;
+        if (!hide) s_hiddenCursorMovie.store(nullptr);
+        if (auto* ui = RE::UI::GetSingleton()) {
+            if (const auto menu = ui->GetMenu(RE::CursorMenu::MENU_NAME); menu && menu->uiMovie) {
+                menu->uiMovie->SetVariableDouble("_root._alpha", hide ? 0.0 : 100.0);
+                menu->uiMovie->SetVariable("_root._visible", RE::GFxValue(!hide));
+                if (hide) s_hiddenCursorMovie.store(menu->uiMovie.get());
+            }
+        }
+    }
+
+    // The Cursor Menu open or not, its depth, whether its movie is hidden (the movie's visible flag with the
+    // AdvanceMovie hook; its root's _alpha and _visible with the fallback) and the movie it loads (a cursor replacer
+    // names its own). With the hook it reads no ActionScript variable: a task must not.
+    std::string DescribeCursorSprite(bool* shows, const void** movie)
+    {
+        if (shows) *shows = false;
+        if (movie) *movie = nullptr;
+        auto* ui = RE::UI::GetSingleton();
+        const auto menu = ui ? ui->GetMenu(RE::CursorMenu::MENU_NAME) : nullptr;
+        if (!menu) return "no Cursor Menu";
+        const bool open = ui->IsMenuOpen(RE::CursorMenu::MENU_NAME);
+        const int depth = static_cast<int>(menu->depthPriority);
+        if (!menu->uiMovie) return fmt::format("{}, depth {}, no movie", open ? "open" : "closed", depth);
+        const auto* def = menu->uiMovie->GetMovieDef();
+        const char* url = def ? def->GetFileURL() : nullptr;
+        const bool skipped = GameHost::CursorDrawSkipped();
+        if (CursorHiddenInAdvance()) {
+            const bool shown = menu->uiMovie->GetVisible();
+            const bool drawnNow = open && shown;
+            if (shows) *shows = drawnNow;
+            if (movie) *movie = menu->uiMovie.get();
+            const char* hookState = skipped ? (drawnNow ? "shown but not drawn (skipGameCursor)" : "hidden, not drawn (skipGameCursor)")
+                                            : (drawnNow ? "DRAWN" : "hidden");
+            return fmt::format("{}, depth {}, {} (movie visible {}), movie '{}'", open ? "open" : "closed", depth,
+                               hookState, shown, url ? url : "?");
+        }
+        const double alpha = menu->uiMovie->GetVariableDouble("_root._alpha");
+        RE::GFxValue v;
+        const bool visible = menu->uiMovie->GetVariable(&v, "_root._visible") && v.IsBool() && v.GetBool();
+        const bool drawn = open && visible && alpha > 0.0;
+        if (shows) *shows = drawn;
+        if (movie) *movie = menu->uiMovie.get();
+        // With skipGameCursor the sprite's own state does not matter: its draw is skipped.
+        const char* state = skipped ? (drawn ? "shown but not drawn (skipGameCursor)" : "hidden, not drawn (skipGameCursor)")
+                                    : (drawn ? "DRAWN" : "hidden");
+        return fmt::format("{}, depth {}, {} (_alpha {:.0f}, _visible {}), movie '{}'", open ? "open" : "closed", depth,
+                           state, alpha, visible, url ? url : "?");
+    }
+
     bool SetFocusMenuPause(bool pause)
     {
         auto* ui = RE::UI::GetSingleton();
