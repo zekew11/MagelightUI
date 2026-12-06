@@ -3,7 +3,7 @@
 <style>
   html, body { margin: 0; background: transparent; }
   .demo {
-    box-sizing: border-box; width: 360px; height: 170px; padding: 10px 14px;
+    box-sizing: border-box; width: 360px; height: 230px; padding: 10px 14px;
     background: rgba(12, 20, 12, 0.92); border: 1px solid #3f8f3f; border-radius: 4px;
     color: #c8f0c0; font: 14px Consolas, monospace;
   }
@@ -11,6 +11,7 @@
   .sub { margin: 0 0 8px; color: #6a9a6a; font-size: 11px; }
   #msg { min-height: 20px; }
   #count { color: #6a9a6a; font-size: 12px; margin-top: 6px; }
+  #events { color: #e0d890; font-size: 12px; margin-top: 6px; min-height: 45px; }
   button {
     margin-top: 8px; padding: 3px 10px; background: #1c3a1c; color: #c8f0c0;
     border: 1px solid #3f8f3f; border-radius: 3px; font: 13px Consolas, monospace;
@@ -23,6 +24,7 @@
     <p class="sub">Created by MagelightScriptDemo.psc; no plugin of its own.</p>
     <div id="msg">Waiting for the script's call...</div>
     <div id="count"></div>
+    <div id="events">No event from the quest yet.</div>
     <button id="send">Send to Papyrus</button>
   </div>
   <script>
@@ -37,6 +39,19 @@
     // window.mlDemoSend is the host's: the script registered the listener (RegisterListener(view, "mlDemoSend")), and
     // each call reaches the demo's quest as the event Magelight_JS_mlDemoSend (needs UI mode for the click:
     // cgf "MagelightScriptDemo.Open").
+    // The demo's quest (MagelightScriptDemoQuest.psc) calls Magelight.Call(view, "mlDemoEvent", text) from its event
+    // callbacks: the last three are listed, apart from mlDemoSet, so the order the two arrive in does not matter.
+    var events = [];
+    window.mlDemoEvent = function (text) {
+      events.push(text || '(empty)');
+      if (events.length > 3) events.shift();
+      document.getElementById('events').textContent = '';
+      events.forEach(function (t) {
+        var line = document.createElement('div');
+        line.textContent = 'Quest: ' + t;
+        document.getElementById('events').appendChild(line);
+      });
+    };
     var sends = 0;
     document.getElementById('send').addEventListener('click', function () {
       sends += 1;

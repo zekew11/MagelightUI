@@ -14,13 +14,14 @@ EndEvent
 ; Every registered script hears every mod's host events: strArg names the mod (Papyrus == ignores case).
 Function OnMlDomReady(string strArg, int view)
     if strArg == MagelightScriptDemo.ModId()
-        Magelight.Call(view, "mlDemoSet", "Page ready: the quest heard ViewDomReady for view " + view)
+        Magelight.Call(view, "mlDemoEvent", "heard ViewDomReady for view " + view)
     endif
 EndFunction
 
 Function OnMlUIModeExited(string strArg, int view)
     if strArg == MagelightScriptDemo.ModId()
         Debug.Notification("Magelight script demo: UI mode closed on view " + view)
+        Magelight.Call(view, "mlDemoEvent", "heard UIModeExited")
     endif
 EndFunction
 
@@ -28,10 +29,11 @@ EndFunction
 Function OnMlDemoSend(string strArg, int view)
     Debug.Notification("Page to Papyrus: " + strArg)
     Magelight.PlaySound(view, "ok")
-    Magelight.Call(view, "mlDemoSet", "Papyrus heard: " + strArg)
+    Magelight.Call(view, "mlDemoEvent", "heard the page: " + strArg)
 EndFunction
 
 ; MagelightScriptDemo.Ask's EvalAsync: strArg = token|result.
 Function OnMlJsResult(string strArg, int view)
     Debug.Notification("EvalAsync answered: " + strArg)
+    Magelight.Call(view, "mlDemoEvent", "heard EvalAsync's answer")
 EndFunction

@@ -13,11 +13,12 @@ string Function ModId() Global
 EndFunction
 
 ; The demo's view: the one created earlier this session, else a new one (hidden until shown). Views and listeners
-; last for the game session, so a new view gets its listener here.
+; last for the game session, so a new view gets its listener here. A panel, not a hud view: a hud view is
+; click-through and cannot take UI mode (Open).
 int Function DemoView() Global
     int view = Magelight.FindView(ModId(), "demo-panel")
     if view == 0
-        view = Magelight.CreateView(ModId(), "demo-panel", "views/demo/index.html", 80, 360, 360, 170, "hud", "top-left", false, false)
+        view = Magelight.CreateView(ModId(), "demo-panel", "views/demo/index.html", 80, 360, 360, 230, "panel", "top-left", false, false)
         if view != 0
             Magelight.RegisterListener(view, "mlDemoSend")
         endif

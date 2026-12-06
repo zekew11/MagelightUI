@@ -39,10 +39,16 @@ Built into the host:
   `MAGELIGHT_F4SE_SCRIPTS`) on the import path and stages each example's `.esp` at the Data root; `package.ps1`
   moves it into the examples zip.
 
-**The run (exit):** with `MagelightScriptDemo.esp` enabled, `Run` shows the page and the quest's ViewDomReady
-callback calls the page back ("Page ready: ..."); `Open` + the button reaches the quest (a notification, the OK
-sound, "Papyrus heard: click 1" on the page); Escape gives "UI mode closed"; `Ask` gives "EvalAsync answered:
-title|...". After a save and reload (a new session), the same without the quest registering again.
+**First run (2026-12-06 11:04):** `ViewDomReady` and `JSResult` reached the quest (the log's first-delivery lines:
+1 script, 1 dispatch; "EvalAsync answered" shown). Two demo bugs, fixed after it: the view was on the `hud` layer, so
+`Open` was refused ("a Hud / click-through view cannot take UI mode") and the button and UIModeExited could not be
+tried; and the quest's ViewDomReady text went through `mlDemoSet`, which `Run`'s own Call overwrote (the two run in
+no fixed order in the VM). The view is a `panel` now, and the quest writes to the page's own list (`mlDemoEvent`).
+
+**The run (exit):** with `MagelightScriptDemo.esp` enabled, `Run` shows the page with "Quest: heard ViewDomReady";
+`Open` + the button reaches the quest (a notification, the OK sound, "Quest: heard the page: click 1"); Escape gives
+"UI mode closed"; `Ask` gives "EvalAsync answered: title|...". After a game restart and load, the same without the
+quest registering again.
 
 ### Phase 7 (done 2026-12-06)
 
