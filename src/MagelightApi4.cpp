@@ -1323,6 +1323,7 @@ namespace Magelight::Api4 {
             // pause is another menu on top of it, or the load.
             if (Game::GameIsPaused() && !(Magelight::ViewOpensAtMainMenu(view) && Game::PauseCount() <= 1)) return true;
             if (Game::IsMenuOpen(Game::Menu::kConsole)) return true;
+            if (Game::InputMenuOpen()) return true;   // Fallout 4: the Pip-Boy, terminals (they do not pause)
             return Game::TextEntryCount() > 0;
         }
     }

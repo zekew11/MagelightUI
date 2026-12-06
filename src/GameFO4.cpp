@@ -185,6 +185,8 @@ namespace Magelight::Game
         struct MenuNames
         {
             char name[kMaxMenus][64];
+            std::uint32_t flags[kMaxMenus] = {};   // IMenu +0x58
+            std::uint8_t depth[kMaxMenus] = {};    // IMenu +0x64
             std::uint32_t count = 0;
         };
 
@@ -211,6 +213,11 @@ namespace Magelight::Game
                     if (ReadPtr(menu + 0x50, nameEntry) && nameEntry) ReadFixedString(nameEntry, name, 64);
                     if (!name[0]) std::memcpy(name, "IMenu", 6);
                 }
+                std::uint32_t flags = 0, depthWord = 0;
+                ReadU32(menu + 0x58, flags);
+                ReadU32(menu + 0x64, depthWord);
+                out.flags[out.count] = flags;
+                out.depth[out.count] = static_cast<std::uint8_t>(depthWord & 0xFF);
                 ++out.count;
             }
             return true;
@@ -542,17 +549,61 @@ namespace Magelight::Game
     std::uint32_t TextEntryCount() { return 0; }
     bool PlayerInLoadedCell() { return false; }
     bool ReadPlayerSummary(PlayerSummary&) { return false; }
-    bool FindMenu(std::string_view, MenuInfo&) { return false; }
+    bool FindMenu(std::string_view name, MenuInfo& out)
+    {
+        MenuNames stack;
+        if (!ReadMenuStack(stack)) return false;
+        for (std::uint32_t i = 0; i < stack.count; ++i) {
+            if (name != stack.name[i]) continue;
+            out.depth = stack.depth[i];
+            out.usesMenuContext = (stack.flags[i] & 0x8u) != 0;   // kUsesMenuContext
+            return true;
+        }
+        return false;
+    }
+
     std::vector<StackedMenu> MenuStack()
     {
         MenuNames stack;
         std::vector<StackedMenu> out;
         if (!ReadMenuStack(stack)) return out;
         out.reserve(stack.count);
-        for (std::uint32_t i = 0; i < stack.count; ++i) out.push_back({ stack.name[i], 0 });   // depth: Phase 3
+        for (std::uint32_t i = 0; i < stack.count; ++i) out.push_back({ stack.name[i], stack.depth[i] });
         return out;
     }
-    void NoteMenuOnce(std::string_view) {}
+
+    // Each menu's depth and flags, logged the first time it opens: what the input gate below decides on.
+    void NoteMenuOnce(std::string_view name)
+    {
+        static std::mutex s_lock;
+        static std::vector<std::string> s_seen;
+        MenuNames stack;
+        if (!ReadMenuStack(stack)) return;
+        for (std::uint32_t i = 0; i < stack.count; ++i) {
+            if (name != stack.name[i]) continue;
+            std::lock_guard<std::mutex> lk(s_lock);
+            if (std::find(s_seen.begin(), s_seen.end(), name) != s_seen.end()) return;
+            s_seen.emplace_back(name);
+            MgLog::info("Magelight: menu '{}' first seen: depth {}, flags 0x{:X}", name, stack.depth[i], stack.flags[i]);
+            return;
+        }
+    }
+
+    // Fallout 4's own menus that take the player's input mostly do not pause (the Pip-Boy, terminals, containers,
+    // barter, the workshop), so the pause count that gates hotkeys on Skyrim misses them (invariant 15). Any open
+    // menu with kUsesMenuContext counts, but for Magelight's own, the cursor's and the Main Menu (whose own pause
+    // already gates every page but a main-menu one there).
+    bool InputMenuOpen()
+    {
+        MenuNames stack;
+        if (!ReadMenuStack(stack)) return false;
+        for (std::uint32_t i = 0; i < stack.count; ++i) {
+            const std::string_view n = stack.name[i];
+            if (n == kFocusMenuName || n == kOverlayMenuName || n == "CursorMenu" || n == "MainMenu") continue;
+            if (stack.flags[i] & 0x8u) return true;
+        }
+        return false;
+    }
 
     // The menu open/close events: our sink on UI's event source (see kUiMenuOpenCloseSource). Called at kInputLoaded
     // and kGameDataReady (RegisterInputSink); it registers once, as soon as the UI exists. The menus already open

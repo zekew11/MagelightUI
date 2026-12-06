@@ -90,6 +90,11 @@ namespace Magelight::Game
     };
     bool FindMenu(std::string_view name, MenuInfo& out);
 
+    /// An engine menu that takes the player's input is open, other than Magelight's own, the cursor's and the Main
+    /// Menu: hotkeys do not open a page over it (invariant 15). Skyrim: false, since its menus pause and the pause
+    /// count gates them; Fallout 4's Pip-Boy and terminals do not pause. Any thread.
+    bool InputMenuOpen();
+
     /// The open menus, bottom first, by registered name ("?" for one that has none), with their depths. Main thread.
     struct StackedMenu
     {
