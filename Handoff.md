@@ -6,7 +6,8 @@ spike found). The project rules are in `CLAUDE.md`.
 ## Where we are
 
 **Phase 0 (spikes 0.1–0.8) and Phase 1 are done. Phase 2 (rendering) is under way: its first in-game run
-(2026-12-05) drew the demo badge in game, after a save load, after a reload and across alt-tab, with no crash.**
+(2026-12-05) drew the demo badge in game, after a save load, after a reload and across alt-tab, with no crash, but
+also over the Main Menu, which is wrong (see the correction under Phase 2).**
 Next session: finish Phase 2's exit (list below), then Phase 3.
 
 ### Phase 1 (done 2026-12-05)
@@ -45,6 +46,28 @@ Done and run in game (commit `c02889a`):
 - **Defaults that ran:** `pageThread` on, `pageGpu` async (page thread 4172 owns Ultralight; GPU path). Present cost
   about 0.10 ms a frame, the page thread about 0.2 ms. The loading thread's frames are skipped ("frame on foreign
   thread", as designed; loading-screen pages are Phase 6).
+
+**Correction (user, 2026-12-05): the badge shows over the Main Menu.** It must not: with the page thread on, a
+view that is not a main-menu page waits for the first in-game frame and is never drawn over the main menu
+(invariant 27, `PageThread::ViewShowsNow`). The 21:55 log shows two causes, and both must be fixed:
+1. **A Pre/PostLoadGame pair at the main menu.** Right after kGameDataReady, F4SE sent message 2 then 3, 33 ms
+   apart, on thread 10800, with the Main Menu up and no load (the real load came at 21:56:18, its 3 at 21:56:26).
+   The kPostLoadGame task called `NotifyWorldReady`, so the first main-thread frame set `s_viewsReleased` and both
+   views loaded at the main menu. Unknown yet: which call sends it (the game, or a mod in the load order), and
+   whether the pair's success flag is false. Fix: log what each message carries (kPreLoadGame's save name,
+   kPostLoadGame's success bool, which F4SE passes in the pointer as with kGameDataReady); ignore a failed load; and
+   do not take world ready while the Main Menu is open (the kPostLoadGame task runs on the main thread, where
+   `Game::IsMenuOpen(kMain)` reads the stack; if a real load can still have it open there, hold the ready as pending
+   and let the frame loop's fallback block take it once the Main Menu is gone).
+2. **`s_mainMenuOpen` is never set on Fallout 4.** Only `GameHost::OnMenuOpenClose` writes it (and
+   `s_loadingMenuOpen`), and `Game::InstallMenuEvents` is still `NotYet` in `GameFO4.cpp`. So even with world ready
+   right, a quit to the main menu would keep drawing the badge. Fix: a `BSTEventSink<MenuOpenCloseEvent>` on the UI
+   singleton's `BSTEventSource<MenuOpenCloseEvent>` at `UI +0x008` (CommonLibF4's layout; `+0x190` already checked on
+   AE, so the bases before it are very likely the same; verify by reading the source's sink array). Registering it
+   runs `BSTArray::push_back` on the game heap, which works on AE through overlay patch 0003. The events come on
+   job threads (0.4); the host already expects that. This pulls one piece of Phase 3 forward into Phase 2.
+Retest: the badge absent at the main menu; present after a load; absent again after quit to main menu; present
+after the second load.
 
 Left for Phase 2's exit (`PortingPlan.md`):
 - Run with `"pageThread": false` (the fiber path) and with `"forceCpu": true`; New Game; quit to the main menu.
