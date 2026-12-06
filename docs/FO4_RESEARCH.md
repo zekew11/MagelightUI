@@ -529,7 +529,46 @@ allows.
 
 ## 0.7 Papyrus
 
-_Not started._
+Spike `spikes/fo4/0.7-papyrus` (MgSpike07), run 2026-12-05 on AE 1.11.240: **passed** on run 3.
+
+**Binding.** Seven global natives of `MgSpike07.psc` (`Scriptname MgSpike07 Native Hidden`: int, string, float, bool and
+void, with no argument and with up to two) are bound with CommonLibF4's own `IVirtualMachine::BindNativeMethod`, from
+`F4SE::GetPapyrusInterface()->Register` (interface version 2). The register callback ran on a thread of its own (not
+the main thread), about 8 s after plugin load. The VM is `BSScript::Internal::VirtualMachine`, vtable AE `+0x28FB520`;
+alandtse's and powerof3's `IVirtualMachine` slot orders agree (BindNativeMethod 0x1B). Every native bound with no
+warning, and all of them worked from compiled Papyrus (`cgf "MgSpike07Test.Run"`, which also showed
+`Debug.Notification`) and straight from the console (`cgf "MgSpike07.Echo" "hi"`, `cgf "MgSpike07.Add" 3 4`).
+
+**What CommonLibF4 needed on AE:**
+- **Overlay patch 0003** (`ports/commonlibf4`): `MemoryManager::GetSingleton`'s NG id 2193197 is not in the AE bin, and
+  every game-heap `new` goes through it (`RE::malloc`), a `NativeFunction` included. AE uses 4471522 (powerof3, MIT, as
+  the hint): a function-local static at id 4807654, checked by disassembly. The other ids on the path are NG ids the
+  AE bin has: MemoryManager Allocate / Deallocate 2267872 / 2267874, BSStringPool GetEntry 2268729 / 2268730, Entry
+  release 2268720, `NativeFunctionBase::Call` 2314780. The VM's own singleton (`GameVM`, NG 2689134) is absent, but the
+  basic types never ask for it; object, struct and array arguments do (`BSScriptUtil.h` GetTypeInfo), as does
+  `baseObjectName` (648543, absent).
+- **Never include `RE/Fallout.h`.** Runs 1 and 2 never loaded: "Failed to find the id within the address library"
+  (1065542, then 1378547), from REL::Relocations at namespace or class scope that resolve in a static initializer when
+  the DLL loads. `spikes/fo4/tools/loadtime_relocs.py` lists them: ten, in `ImageSpaceEffect.h`, `PowerArmor.h`,
+  `Utilities.h` and `Workshop.h` (only `RE/Fallout.h` includes those), six missing on AE; none in the library's
+  sources. The spike includes `src/FalloutAE.h`, `RE/Fallout.h`'s list without those four. Phase 1: the same rule
+  (or a port patch making those lazy), and run the scanner at every port bump.
+
+**Results:**
+- Values round-trip: int, float (5.0 / 2 = 2.5), bool, string, and a void native.
+- **Strings come back case-folded through the string pool**: the script passed `"hello"` and the native received
+  `"Hello"`. `BSFixedString` is pooled case-insensitively, so a string equal but for case to one already in the pool
+  (here, likely the game's own "Hello") arrives in that spelling. Skyrim's natives take the same kind of string, so
+  Magelight's Papyrus tier already lives with this; worth a line in the FO4 docs for `Call` / `Eval` arguments.
+- Natives called from the console and from a script that console started ran on the main thread, tasklet-callable or
+  not; a script run from a quest or an event may run elsewhere (Papyrus threads): the host's Papyrus natives already
+  post game work (invariant 2).
+- **Compiler**: `PapyrusCompiler.exe` 2.8.0.4 from the game's `Papyrus Compiler` folder, with
+  `Institute_Papyrus_Flags.flg` and the base sources from `Data\Scripts\Source\Base\Base.zip` (Creation Kit),
+  extracted to the build directory (`compile.ps1`), compiled both scripts from the command line. The game folder
+  came from `HKLM\SOFTWARE\WOW6432Node\Bethesda Softworks\Fallout4` `installed path`.
+- D7 data point (not tested): F4SE's Papyrus interface v2 offers `GetExternalEventRegistrations`, the native side of
+  `RegisterForExternalEvent`.
 
 ## 0.8 Sounds, HUD and text entry
 
