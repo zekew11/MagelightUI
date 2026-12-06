@@ -1238,6 +1238,7 @@ namespace Magelight::Game
         }
 
         ULONGLONG UnmutedAt() noexcept;
+        constexpr ULONGLONG kSwallowAfterMs = 300;   // see SwallowAfterUnmute
 
         // The keyboard events the game gets in the 3 s after UI mode ends: what a closing key turned into (the Pause
         // Menu opened after one page's Escape and not another's, 2026-12-05).
@@ -1249,9 +1250,32 @@ namespace Magelight::Game
             static std::atomic<int> s_left{ 40 };
             if (s_left.fetch_sub(1) <= 0) return;
             try {
-                MgLog::info("Magelight: after UI mode: key vk 0x{:02X} value {:.0f} held {:.2f} event '{}' ({} ms)", r.id,
-                            r.value, r.held, r.userEvent, GetTickCount64() - at);
+                MgLog::info("Magelight: after UI mode: key vk 0x{:02X} value {:.0f} held {:.2f} event '{}' ({} ms){}", r.id,
+                            r.value, r.held, r.userEvent, GetTickCount64() - at,
+                            r.value != 0.0f && r.held == 0.0f && GetTickCount64() - at < kSwallowAfterMs ? " - taken out" : "");
             } catch (...) {}
+        }
+
+        // The closing key (2026-12-05): a tap that ended before the device's Poll resumed was still emitted then, as a
+        // press and a release ('Pause', the Pause Menu), so the "only the net change" of 0.3b does not always hold. A
+        // keyboard press in the first kSwallowAfterMs after the mute ends is the close's own key (or one typed into the
+        // page with it): it and its release are taken out of the queue before any receiver, in the pad stage.
+        std::atomic<std::uint64_t> s_swallowed[4] = {};   // virtual keys whose release is still to be taken out
+
+        bool SwallowAfterUnmute(const RawEvent& r) noexcept
+        {
+            if (r.type != kEvButton || r.device != kDevKeyboard || r.id > 0xFF) return false;
+            auto& word = s_swallowed[r.id >> 6];
+            const std::uint64_t bit = std::uint64_t{ 1 } << (r.id & 63);
+            const bool press = r.value != 0.0f && r.held == 0.0f;
+            const ULONGLONG at = UnmutedAt();
+            if (press && at && GetTickCount64() - at < kSwallowAfterMs) {
+                word.fetch_or(bit);
+                return true;
+            }
+            if (!(word.load() & bit)) return false;
+            if (r.value == 0.0f) word.fetch_and(~bit);
+            return true;
         }
 
         void RunStage(GameHost::InputStage stage, void* head) noexcept
@@ -1265,7 +1289,9 @@ namespace Magelight::Game
                     RawEvent r;
                     if (!ReadEvent(ev, r)) break;
                     TraceAfterUnmute(stage, r);
-                    if (GameHost::OnInputEvent(stage, Translate(r))) DropEvent(prev, ev, r.next, r.type);
+                    if ((stage == GameHost::InputStage::kPad && SwallowAfterUnmute(r)) ||
+                        GameHost::OnInputEvent(stage, Translate(r)))
+                        DropEvent(prev, ev, r.next, r.type);
                     else prev = ev;
                     ev = r.next;
                 }
