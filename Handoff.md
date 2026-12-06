@@ -7,7 +7,7 @@ spike found). The project rules are in `CLAUDE.md`.
 
 **Phase 0 (spikes 0.1–0.8) and Phase 1 are done. Phase 2 (rendering) is under way: its first in-game run
 (2026-12-05) drew the demo badge in game, after a save load, after a reload and across alt-tab, with no crash, but
-also over the Main Menu, which is wrong (see the correction under Phase 2).**
+also over the Main Menu, which was wrong and is fixed (see the correction under Phase 2).**
 Next session: finish Phase 2's exit (list below), then Phase 3.
 
 ### Phase 1 (done 2026-12-05)
@@ -66,11 +66,21 @@ view that is not a main-menu page waits for the first in-game frame and is never
    AE, so the bases before it are very likely the same; verify by reading the source's sink array). Registering it
    runs `BSTArray::push_back` on the game heap, which works on AE through overlay patch 0003. The events come on
    job threads (0.4); the host already expects that. This pulls one piece of Phase 3 forward into Phase 2.
-Retest: the badge absent at the main menu; present after a load; absent again after quit to main menu; present
-after the second load.
+**Fixed and run in game (2026-12-05, commits `abda524`, `0b79a8e`):**
+- The sink registered after 7 others (F4SEOpenCloseHandler, MenuTopicManager, PlayerControls, MultiActivateManager,
+  MainMenu, MenuEventHandler@GameScript, PlayerCharacter): the layout at `UI +0x18` is right. The menus already open
+  at kGameDataReady (FaderMenu, MainMenu, ButtonBarMenu, CursorMenu) are reported from the stack.
+- The main-menu pair is F4SE's report of a failed load of the exit save (`Exitsave0_...`, success false), now ignored.
+- **kNewGame comes with the Main Menu still open.** The ready is held (`Magelight::HoldWorldReady`) and FrameWork
+  takes it once the Main Menu and the Loading Menu are closed (about 21 s later, after the intro). The first try
+  re-posted itself as an F4SE task and hung the game: **F4SE drains its task queue until it is empty, so a task must
+  never post itself again.**
+- Seen by the user: the badge hidden at the main menu, shown after a load and after New Game, hidden after quit to
+  the main menu, shown again after the next load. No stall on the first page frame in this run.
 
 Left for Phase 2's exit (`PortingPlan.md`):
-- Run with `"pageThread": false` (the fiber path) and with `"forceCpu": true`; New Game; quit to the main menu.
+- Run with `"pageThread": false` (the fiber path) and with `"forceCpu": true` (New Game and quit to the main menu
+  are done with the defaults).
 - The app page (`views/app`) needs UI mode, which needs Phase 3; the exit's "badge and app pages draw" splits:
   badge now, app with Phase 3.
 - **One 1.7 s stall on the first page frame** (the stall watchdog, once per session so far): the present thread was
