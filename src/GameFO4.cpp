@@ -44,7 +44,7 @@ namespace Magelight::Game
                 "HUD messages: Phase 7",
                 "Magelight's own engine menus: Phase 3",
                 "the engine's end-of-frame hook: Phase 8",
-                "the game controls and the text-entry count: Phase 3 / 4",
+                "the text-entry count: Phase 4",
                 "the game's cursor: Phase 3",
                 "input (the sinks, the keyboard mute, the pad): Phase 4 / 5",
             };
@@ -1012,9 +1012,112 @@ namespace Magelight::Game
     }
 
     // ── Controls and text entry (Phase 3: one input-enable layer, 0.5; the text-entry count, 0.8) ────────────
+    //
+    // Fallout 4 has no ToggleControls with a shared saved copy (invariant 6's Skyrim form): each client holds a layer
+    // of BSInputEnableManager and a user event is on only while every layer has it on (0.5). Magelight takes one layer
+    // the first time UI mode holds the controls and keeps it for the session (the release has no AE id). Its own layer
+    // turns off only its own bits, so another mod's layer is untouched by construction, and the give-back turns on
+    // exactly what the hold turned off. A save load sets every layer all-on (0.5), as ForceExitUIMode's give-back does.
+    // The free camera's forced flags win over every layer, as Skyrim's free camera does: left alone.
+    namespace
+    {
+        constexpr std::uint64_t kInputEnableManagerId = 4796297;
+        constexpr std::uint64_t kAllocateNewLayerId = 2268244;
+        constexpr std::uint64_t kEnableUserEventId = 2268263;
+        constexpr std::uint32_t kSenderMenu = 2;      // SENDER_ID::kMenu
+        constexpr std::uint32_t kLayerPool = 100;     // the manager's layers, made at startup (0.5)
 
-    void SuspendControls(bool, bool) { NotYet(Later::kControls); }
-    bool ControlsWorkPending() { return false; }
+        // USER_EVENT_FLAG (alandtse): Movement 0x1, Looking 0x2, Activate 0x4, Menu 0x8, Console 0x10, POVSwitch 0x20,
+        // Fighting 0x40, Sneaking 0x80, MainFour 0x100 (the Pip-Boy), WheelZoom 0x200, Jumping 0x400, VATS 0x800.
+        // Console is left on: it does not gate the console key (0.5), which the keyboard mute keeps from the game.
+        constexpr std::uint32_t kHeldEvents = 0x1 | 0x2 | 0x4 | 0x8 | 0x20 | 0x80 | 0x100 | 0x200 | 0x400 | 0x800;
+        constexpr std::uint32_t kFighting = 0x40;
+
+        using AllocateNewLayer_t = bool (*)(void* mgr, std::uintptr_t* layer, const char* debugName);
+        using EnableUserEvent_t = bool (*)(void* mgr, std::uint32_t layerId, std::uint32_t flags, bool enable,
+                                           std::uint32_t sender);
+
+        struct ControlsApi
+        {
+            std::uintptr_t managerSlot = 0;
+            AllocateNewLayer_t allocate = nullptr;
+            EnableUserEvent_t enableUser = nullptr;
+            bool ok = false;
+        };
+
+        const ControlsApi& Controls()
+        {
+            static const ControlsApi s_api = [] {
+                ControlsApi a;
+                a.managerSlot = Resolve("BSInputEnableManager", kInputEnableManagerId);
+                a.allocate = reinterpret_cast<AllocateNewLayer_t>(ResolveCode("BSInputEnableManager::AllocateNewLayer",
+                    kAllocateNewLayerId, { 0x4C, 0x8B, 0xDC, 0x49, 0x89, 0x5B, 0x08, 0x4D, 0x89, 0x43, 0x18, 0x57 }));
+                a.enableUser = reinterpret_cast<EnableUserEvent_t>(ResolveCode("BSInputEnableManager::EnableUserEvent",
+                    kEnableUserEventId, { 0x4C, 0x8B, 0xDC, 0x49, 0x89, 0x5B, 0x08, 0x45, 0x88, 0x4B, 0x20, 0x45, 0x89, 0x43, 0x18 }));
+                a.ok = a.managerSlot && a.allocate && a.enableUser;
+                if (!a.ok) MgLog::error("Magelight: Fallout 4 seam: the input-enable layer is unavailable - game controls stay on in UI mode");
+                return a;
+            }();
+            return s_api;
+        }
+
+        std::uintptr_t s_layer = 0;             // BSTSmartPointer<BSInputEnableLayer>: the object (id +0, refCount +4)
+        std::uint32_t s_layerId = UINT32_MAX;
+        std::uint32_t s_taken = 0;              // the events this hold turned off on our layer. Game thread.
+
+        bool TakeLayer(std::uintptr_t mgr) noexcept
+        {
+            if (s_layerId != UINT32_MAX) return true;
+            static bool s_failed = false;
+            if (s_failed) return false;
+            bool ok = false;
+            __try {
+                ok = Controls().allocate(reinterpret_cast<void*>(mgr), &s_layer, "Magelight");
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                ok = false;
+            }
+            std::uint32_t id = UINT32_MAX;
+            if (ok && s_layer) ReadU32(s_layer, id);
+            if (!ok || id >= kLayerPool) {
+                s_failed = true;
+                MgLog::error("Magelight: Fallout 4 seam: no input-enable layer (allocate {}, id {}) - game controls stay on", ok, id);
+                return false;
+            }
+            s_layerId = id;
+            MgLog::info("Magelight: input-enable layer {} taken for UI mode", id);
+            return true;
+        }
+
+        bool EnableUser(std::uintptr_t mgr, std::uint32_t flags, bool enable) noexcept
+        {
+            __try {
+                return Controls().enableUser(reinterpret_cast<void*>(mgr), s_layerId, flags, enable, kSenderMenu);
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                return false;
+            }
+        }
+    }
+
+    void SuspendControls(bool suspend, bool withFighting)
+    {
+        if (!Controls().ok) return;
+        const std::uintptr_t mgr = Singleton(Controls().managerSlot);
+        if (!mgr) return;
+        if (suspend) {
+            const std::uint32_t bits = kHeldEvents | (withFighting ? kFighting : 0u);
+            const std::uint32_t add = bits & ~s_taken;
+            if (!add || !TakeLayer(mgr)) return;
+            if (EnableUser(mgr, add, false)) s_taken |= add;
+            else MgLog::warn("Magelight: input-enable layer {}: turning off 0x{:X} failed", s_layerId, add);
+        } else if (s_taken) {
+            const std::uint32_t give = s_taken;
+            s_taken = 0;
+            if (!EnableUser(mgr, give, true))
+                MgLog::warn("Magelight: input-enable layer {}: turning 0x{:X} back on failed", s_layerId, give);
+        }
+    }
+
+    bool ControlsWorkPending() { return false; }   // no shared copy to watch (0.5)
     void WatchControls() {}
     void ForgetControlCopies() {}
     void SetTextEntry(bool) { NotYet(Later::kControls); }
