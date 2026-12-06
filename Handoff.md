@@ -1,21 +1,46 @@
-# Handoff: Fallout 4 port, updated 2026-12-05 (end of day)
+# Handoff: Fallout 4 port, updated 2026-12-06 (end of day)
 
 Read this first, then `PortingPlan.md` (the plan and decisions D1–D7) and `docs/FO4_RESEARCH.md` (what each
 spike found). The project rules are in `CLAUDE.md`.
 
 ## Where we are
 
-**Phase 0 (spikes 0.1–0.8), Phase 1 and Phase 2 (rendering) are done.** Phase 2's exit was met on 2026-12-05 for
-the badge: it draws in game across load, New Game, quit to the main menu and load again, and alt-tab, with the
-page thread on (async GPU), off (the fiber) and with `forceCpu`; the log is clean. The app page waits for UI mode
-(Phase 3), as the exit's split allowed.
-**Phase 3 (UI mode, menus and cursor) is done** (2026-12-06): every exit item ran in game but a menu opened by a
-script over an open page, which cannot be made by hand while the keyboard is muted. See "Phase 3 (done)" below.
-**Phase 4 (keyboard, text and IME) is done** (2026-12-06), with the Japanese IME not run (no IME installed; the
-user chose to skip it). See "Phase 4 (done)" below. **Phase 5 (gamepad) is deferred**: the user has no controller,
-spike 0.3 never ran one, and the pad stage sees every pad event, so it waits for a real XInput pad rather than
-being ported blind. **Phase 6 (main-menu and loading-screen pages) is done** (2026-12-06); see "Phase 6 (done)" below. Next: Phase 7
-(Papyrus, manifest, sounds and messages).
+| Phase | Status |
+|---|---|
+| 0 spikes (0.1-0.8) | done |
+| 1 build and inert plugin | done 2026-12-05 |
+| 2 rendering | done 2026-12-05 |
+| 3 UI mode, menus and cursor | done 2026-12-06 (a script-opened menu over a page not testable by hand) |
+| 4 keyboard, text and IME | done 2026-12-06 (the Japanese IME not run: user skipped it) |
+| 5 gamepad | **deferred**: the user has no controller; spike 0.3 never ran one, and the pad stage sees every pad event, so it waits for a real XInput pad rather than being ported blind |
+| 6 main-menu and loading-screen pages | done 2026-12-06 |
+| **7 Papyrus, manifest, sounds and messages** | **next (planned for 2026-12-07)** |
+
+### Starting Phase 7
+
+The plan (`PortingPlan.md`): rewrite `papyrus/Magelight.psc` for Fallout 4 (same functions where possible) and
+port the natives (`MagelightPapyrusFO4.cpp` is a stub); event delivery waits for D7. Port the sounds
+(`MagelightSoundFO4.cpp` is a stub) and regenerate the sound table from `Fallout4.esm`; HUD messages
+(`Game::ShowHUDMessage`); the version-gate page text; manifests change only in their docs.
+**Exit:** a script-only example mod (manifest + `.psc`) creates a view, calls into the page and plays a vanilla UI
+sound.
+
+What is already known (docs/FO4_RESEARCH.md 0.7, 0.8):
+- Natives bind through F4SE's Papyrus interface (`BindNativeMethod`, port patch 0003); spike 0.7 round-tripped int,
+  float, bool, string and void. Strings come back case-folded through the string pool. Never include `RE/Fallout.h`.
+- The compiler: `PapyrusCompiler.exe` from the game's `Papyrus Compiler` folder, `Institute_Papyrus_Flags.flg`, base
+  sources from `Data\Scripts\Source\Base\Base.zip`; `build.ps1` already runs it (the script must be flagged
+  `Native` for Fallout 4, today a warning), `spikes/fo4/0.7-papyrus/compile.ps1` is the reference. `check_stage.ps1`
+  still defers the .pex.
+- Sounds: `UIUtils::PlayMenuSound(editorID)` (2249707), case-insensitive EditorIDs; the Skyrim built-in names'
+  mapping is in 0.8 (`open` / `close` still need a choice). `tools/esm_sndr.py` lists SNDR records.
+- HUD: `SendHUDMessage::ShowHUDMessage(message, sound, throttle, warning)` (2222440).
+- Natives may run on Papyrus threads: their game work goes through `GameTask::Post` (on Fallout 4 that now always
+  lands on the main thread, see Phase 6).
+
+Before or alongside Phase 7, worth one short run: the Phase 3 tests (controls given back, pause and freeze, Escape
+without the Pause Menu) ran while F4SE still ran the host's tasks on job threads. Phase 6 moved those tasks to the
+main thread; UI mode open, type and close has run that way, the rest has not.
 
 ### Phase 6 (done 2026-12-06)
 
@@ -92,7 +117,7 @@ In game and working (runs of 2026-12-05):
 - **Other menus:** Fallout 4's input menus mostly do not pause, so hotkeys are also refused while any menu with
   kUsesMenuContext is open (`Game::InputMenuOpen`; Magelight's, CursorMenu and MainMenu excepted; Skyrim answers
   false). Run 2026-12-06: F7 refused over the Pip-Boy, a terminal, a container and the console, and opens in play.
-  The host's toggle key (Page Up) is not gated (ToggleVisible, as on Skyrim) and opens over the Pip-Boy. A menu
+  The host's toggle key (Page Up) opened over the Pip-Boy at first; it is gated now (see "Toggle key gated"). A menu
   opened over a page can only come from a script while the keyboard is muted: not tested by hand.
   Flags seen (first-seen log): HUDMenu 0x80C840, ButtonBarMenu 0x84CD44, FaderMenu 0x842, VignetteMenu 0x840,
   CursorMenu 0x2800840 (none with 0x8); PipboyMenu 0xACA145 d8, ContainerMenu 0x80DA54C d6, PauseMenu 0x84C8E5D
@@ -185,8 +210,8 @@ Phase 2's exit (`PortingPlan.md`):
   itself again); invariant 2 notes F4SE's task queue and that the menu events can come on the UI's job threads.
 - `tools/fiber-gc-test/build.bat`: **GATE PASS** (2026-12-05; unchanged SDK): crashes without the lock as it must, passes with it on CPU and GPU, and the page thread passes with and without it.
 
-Carried into Phase 3 and later (not part of Phase 2's exit):
-- The app page (`views/app`) needs UI mode: the exit's "badge and app pages draw" split, app with Phase 3.
+Carried from Phase 2 (still open unless marked):
+- The app page (`views/app`) needed UI mode: done in Phase 3 (Page Up opens it).
 - **One 1.7 s stall on the first page frame, seen once (the first run) and not since** (four runs, both page modes
   and `forceCpu`): the present thread was inside the AMD driver (`amdxx64.dll`) called from
   `MagelightGPU.dll+0x55F9 / +0x70E0 / +0xA97B`, i.e. the first replay creating its shaders / pipeline state. Likely
@@ -194,8 +219,7 @@ Carried into Phase 3 and later (not part of Phase 2's exit):
   shown frame.
 - `PlayerInLoadedCell()` is still false, so the world-ready fallback is off; F4SE's kPostLoadGame / kNewGame
   arrived in every run so far. Needs the PlayerCharacter singleton and parent-cell / 3D-loaded offsets on AE.
-- `GameIsPaused` / `PauseCount` / `TextEntryCount` still answer 0 (Phase 3; note the research says `UI +0x1E0`
-  reads 1 for any cursor menu or the Loading Menu, so check what it really counts before using it as a pause).
+- `GameIsPaused` / `PauseCount` / `TextEntryCount`: done (Phases 3 and 4; `UI +0x1E0` counts pausing menus only).
 
 | Spike | Status | Result in one line |
 |---|---|---|
@@ -261,13 +285,17 @@ Carried into Phase 3 and later (not part of Phase 2's exit):
 
 ## Deployed right now
 
-The Phase 3 build (commit `7e33669`, built with `build.ps1 -Examples`) is in the MO2 mod "Magelight FO4 Spikes":
-`F4SE\`, `Interface\` and `Magelight\` (the example manifest mods) are deployed.
-`F4SE\Plugins\Magelight\Magelight.json` in that mod is `{ "demoViews": true }` (the runtime-dir fallback, used
-because there is no `My Games\Fallout4\F4SE\Magelight.json`; keep test settings in the mod, not the Documents
-folder; the `pageThread` false and `forceCpu` runs changed it there and it was put back). The user re-enabled the mod
-in MO2 after recreating it; MO2 was running, so `modlist.txt` was not touched. Deploy = robocopy `C:\b\mgl\stage\F4SE`
-into the mod's `F4SE` (exit code 1-3 is success), keeping that `Magelight.json`.
+The build of commit `36fd3e9` (built with `build.ps1 -Examples`; later commits are docs only) is in the MO2 mod
+"Magelight FO4 Spikes": `F4SE\`, `Interface\` and `Magelight\` (the example manifest mods), with the repo's Badge
+manifest. `F4SE\Plugins\Magelight\Magelight.json` in that mod is `{ "demoViews": true }` (the runtime-dir fallback,
+used because there is no `My Games\Fallout4\F4SE\Magelight.json`; keep test settings in the mod, not the Documents
+folder, and put them back after a run). Test-only manifest edits go on the deployed copy, never the repo's.
+
+Deploy (game closed, `Get-Process Fallout4`): robocopy `C:\b\mgl\stage\F4SE`, `\Interface` and `\Magelight` into
+the mod's folders of the same names (`/E`; exit codes 1-3 are success), keeping the mod's `Magelight.json`; then
+compare `Magelight.dll`'s hash with the stage's. The demo hotkeys: Page Up the app (UI mode), F6 the example badge,
+F7 the example panel (a text box), Home the example drawer (it takes Home from AAF, whose default key it is), F11
+the note.
 
 ## More tools
 
@@ -300,23 +328,28 @@ freeze-background / freeze-pause counts (0.4).
 
 ## Open items carried forward
 
-- **Phase 3, from 0.4:**
-  - drop flag bit 14 (`kDontHideCursorWhenTopmost`: no CursorMenu, mouse look stays on);
-  - menu hooks run on job threads: nothing in them may assume the main thread;
-  - the cursor pin against other menus over ours (console, Pip-Boy) is untested.
-- **Phase 6, from 0.3:**
-  - the `WM_CHAR` / `WM_SYSCHAR` block (expected, not run);
-  - deduplicating presses (the main menu dispatches one queue twice);
-  - stopping the game's twice-per-frame `ClipCursor` while a page holds the mouse;
-  - a page's Tab against the game's Alt+Tab check;
-  - the gamepad with a controller attached;
-  - the rest of the virtual-key table (the hotkeys' extended keys are listed; the polled-keys rule and the
-    manifest's key names still assume DirectInput scancodes).
+- **Phase 5 (deferred):** the gamepad stage (pad codes, the B close, `s_heldPad`, `EndControlsHold`) needs a real
+  XInput pad; spike 0.3's gamepad questions are open too.
+- **Phase 3 leftovers:** the cursor pin (`InstallCursorPin`, a stub) for a menu a script opens over a page; a pause
+  changed in place on an open page has no Fallout 4 caller until Phase 7's natives.
+- **From 0.3, still to confirm:** the main menu dispatches one input queue twice (a press acted on twice: hotkeys
+  dedupe the same key within 250 ms, the gamepad router does not); a page's Tab against the game's Alt+Tab check
+  (not seen). Settled: the `WM_CHAR` block (typing reached nothing in Phase 4), the game's `ClipCursor` (it stops
+  while a cursor menu is open, 0.4), the virtual-key table (the seam converts to the host's scancodes; the
+  polled-keys rule reads virtual keys).
+- **Not run:** the Japanese IME (Phase 4's exit), a plugin's polled key read hidden, another mod's input layer
+  against ours (0.5 only), `tools/input-test` with the F4SE path rule.
+- `PlayerInLoadedCell()` is still false (the world-ready fallback is off; F4SE's messages arrived in every run).
+- The React config example (`views/config`) needs Node.js, which is not installed: it logs "page not found".
 - From 0.1: whether `F4SEPlugin_Query` is called on AE.
-- Phase 8: re-check the stack guarantee with a crash logger (Buffout 4) installed.
+- Phase 8: re-check the stack guarantee with a crash logger (Buffout 4) installed; the 1.7 s first-frame stall in
+  the AMD driver, seen once.
 
 ## Commits on `fo4-port` (local only)
 
-See `git log`. This session: the seam (`09a22b8` .. `365c524`), the switch (`42e0803`), the Init-before-log fix
-(`2d783f9`), Phase 1 done (`bbdb912`), Phase 2's renderer and menu stack (`c02889a`), the menu events and the main-menu world-ready (`abda524`,
-`0b79a8e`), the CLAUDE.md thread notes and Phase 2 done, and these handoffs.
+See `git log` (nothing pushed; the branch is 60 commits ahead, counting this one, of `origin/fo4-port`). Phase 1: the seam
+(`09a22b8` .. `365c524`), the switch (`42e0803`), Phase 1 done (`bbdb912`). Phase 2: the renderer and menu stack
+(`c02889a`), the menu events and main-menu world-ready (`abda524`, `0b79a8e`). Phase 3: the engine menus (`73443d5`),
+input stages and cursor (`c5f7aea`, `1454945`), the keyboard mute and closing key (`44f9154` .. `2985f20`), controls
+(`2ba3992`), pause and freeze (`5ae8789`), the menu gate (`3b70d99`), the toggle-key gate and cursor scale (`a8c0b89`,
+`7e33669`). Phase 4: `61fd66e`. Phase 6: the held F4SE tasks (`36fd3e9`). Plus the handoff and CLAUDE.md commits.
