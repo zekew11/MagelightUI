@@ -157,16 +157,9 @@ namespace Magelight::SysInfo {
         return Narrow(out);
     }
 
-    void LogPlatform(const SKSE::LoadInterface* skse)
+    void LogPlatform(const std::string& gameLine)
     {
-        const char* flavour = REL::Module::IsVR() ? "VR" : REL::Module::IsAE() ? "AE" : "SE";
-        std::string skseVer = "?";
-        if (skse) {
-            // Packed like the game's own version (8.8.12.4 bits, REL::Version::pack).
-            const auto v = REL::Version::unpack(skse->SKSEVersion());
-            skseVer = std::format("{}.{}.{}", v.major(), v.minor(), v.patch());
-        }
-        MgLog::info("Magelight: Skyrim {} {}, SKSE {}", flavour, REL::Module::get().version().string("."), skseVer);
+        MgLog::info("Magelight: {}", gameLine);
         MgLog::info("Magelight: Windows {}", WindowsVersion());
         unsigned cores = 0, threads = 0;
         CpuCounts(cores, threads);

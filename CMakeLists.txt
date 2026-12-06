@@ -64,6 +64,7 @@ endif()
 
 add_library(${PROJECT_NAME} SHARED
     src/main.cpp
+    src/GameSkyrim.cpp           # the game seam (src/Game.h, docs/FO4_SEAM.md); GameFO4.cpp replaces it
     src/Magelight.cpp
     src/MagelightApiExport.cpp
     src/MagelightApi4.cpp

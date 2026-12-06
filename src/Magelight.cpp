@@ -10,6 +10,7 @@
 #include "MagelightCursorArt.h"
 #include "MagelightFonts.h"
 #include "MagelightSysInfo.h"
+#include "Game.h"
 #include "HotkeyNames.h"
 #include "TooltipCore.h"
 #include "GamepadScript.h"
@@ -579,7 +580,7 @@ namespace Magelight {
     static void LoadHostSettings()
     {
         // Before the file: the default holds with no file, and with a corrupt one.
-        if (!REL::Module::IsVR()) s_pageThreadMode.store(PageThread::Mode::Wanted);
+        if (!Game::IsVR()) s_pageThreadMode.store(PageThread::Mode::Wanted);
         try {
             // User config lives in the SKSE user-data dir (My Games/.../SKSE/
             // Magelight.json — beside the log and the cache, independent of
@@ -664,7 +665,7 @@ namespace Magelight {
                 if (!it->get<bool>()) {
                     s_pageThreadMode.store(PageThread::Mode::Off);
                     MgLog::info("Magelight: pageThread false - pages run in the game's frame");
-                } else if (REL::Module::IsVR()) {
+                } else if (Game::IsVR()) {
                     MgLog::info("Magelight: pageThread is ignored on Skyrim VR - pages run in the game's frame");
                 }
             }
@@ -3204,7 +3205,7 @@ namespace Magelight {
 
     static bool UiCompositeWanted(SwapChainKind chain)
     {
-        if (REL::Module::IsVR()) return false;
+        if (Game::IsVR()) return false;
         if (s_engineMode || s_compositeMode == "ui") return true;
         if (s_compositeMode == "present") return false;
         if (s_smoothMotionUiPass) return true;
@@ -3232,7 +3233,7 @@ namespace Magelight {
     // paths. Installed at most once; the caller sets which composite it serves.
     static bool InstallEngineEndHook()
     {
-        if (REL::Module::IsVR()) return false;
+        if (Game::IsVR()) return false;
         if (s_engineEndNext) return true;
         const std::uintptr_t site = REL::RelocationID(75461, 77246).address() + 0x9;
         if (*reinterpret_cast<const std::uint8_t*>(site) != 0xE8) {
@@ -3670,13 +3671,13 @@ namespace Magelight {
     static bool CursorRootShown(RE::GFxMovieView* movie)
     {
         static std::uint32_t s_n = 0;
-        if (!REL::Module::IsVR() || ++s_n % 15) return false;
+        if (!Game::IsVR() || ++s_n % 15) return false;
         RE::GFxValue visible;
         return movie->GetVariable(&visible, "_root._visible") && visible.IsBool() && visible.GetBool();
     }
     static void SetCursorRootHidden(RE::GFxMovieView* movie, bool hide)
     {
-        if (!REL::Module::IsVR()) return;
+        if (!Game::IsVR()) return;
         movie->SetVariableDouble("_root._alpha", hide ? 0.0 : 100.0);
         movie->SetVariable("_root._visible", RE::GFxValue(!hide));
     }
@@ -3728,7 +3729,7 @@ namespace Magelight {
     // SampleCursorState logs the threads.
     static void HideVanillaCursor(bool hide)
     {
-        if (REL::Module::IsVR() || CursorHiddenInAdvance()) return;
+        if (Game::IsVR() || CursorHiddenInAdvance()) return;
         if (!hide) s_hiddenCursorMovie.store(nullptr);
         if (auto* ui = RE::UI::GetSingleton()) {
             if (const auto menu = ui->GetMenu(RE::CursorMenu::MENU_NAME); menu && menu->uiMovie) {
@@ -3763,9 +3764,9 @@ namespace Magelight {
         if (s_done) return;
         s_done = true;
         // Not on VR: the headset has its own pointer path and HideVanillaCursor leaves VR alone too.
-        if (REL::Module::IsVR() || !s_skipGameCursor) {
+        if (Game::IsVR() || !s_skipGameCursor) {
             MgLog::info("Magelight: the game's cursor draw is left alone ({})",
-                            REL::Module::IsVR() ? "VR" : "Magelight.json skipGameCursor false");
+                            Game::IsVR() ? "VR" : "Magelight.json skipGameCursor false");
             return;
         }
         REL::Relocation<std::uintptr_t> vtbl{ RE::VTABLE_CursorMenu[0] };
@@ -3931,7 +3932,7 @@ namespace Magelight {
     // menu stack, and the views are headset overlays there, never drawn among the menus.
     static void LogMenusOverPages(bool entry)
     {
-        if (REL::Module::IsVR()) return;
+        if (Game::IsVR()) return;
         auto* ui = RE::UI::GetSingleton();
         if (!ui) return;
         const RE::IMenu* overlay = MenuNamed(ui, MagelightOverlayMenu::MENU_NAME);
@@ -4071,7 +4072,7 @@ namespace Magelight {
     // front, else releases. Re-clipped each frame, so a moved or resized window and a clip someone reset are followed.
     static void ConfineCursor(bool want)
     {
-        if (!want || !s_clipCursorCfg.load() || REL::Module::IsVR() || !s_hwnd || GetForegroundWindow() != s_hwnd) {
+        if (!want || !s_clipCursorCfg.load() || Game::IsVR() || !s_hwnd || GetForegroundWindow() != s_hwnd) {
             ReleaseCursorClip(want ? "the game window is not in front" : "UI mode ended");
             return;
         }
@@ -5622,7 +5623,7 @@ namespace Magelight {
             // foreground one while the headset plays.
             const bool hung = s_hwnd && IsHungAppWindow(s_hwnd);
             bool inBackground = false;
-            if (!REL::Module::IsVR() && s_hwnd && !hung) {
+            if (!Game::IsVR() && s_hwnd && !hung) {
                 DWORD fgPid = 0;
                 if (HWND fg = GetForegroundWindow()) GetWindowThreadProcessId(fg, &fgPid);
                 inBackground = fgPid != GetCurrentProcessId();
@@ -9024,7 +9025,7 @@ float4 ps_straight(VSOut i) : SV_Target {
                                                   DXGI_FORMAT& uiFormat)
     {
         backFormat = uiFormat = DXGI_FORMAT_UNKNOWN;
-        if (REL::Module::IsVR() || s_untrustedChain.load() || !sc) return nullptr;
+        if (Game::IsVR() || s_untrustedChain.load() || !sc) return nullptr;
         DXGI_SWAP_CHAIN_DESC scd{};
         if (FAILED(sc->GetDesc(&scd))) return nullptr;
         backFormat = scd.BufferDesc.Format;
@@ -9108,7 +9109,7 @@ float4 ps_straight(VSOut i) : SV_Target {
         const float bh = static_cast<float>(scd.BufferDesc.Height);
         if (bw <= 0.0f || bh <= 0.0f || !srv) return;
         const bool untrusted = s_untrustedChain.load();
-        if (untrusted && !REL::Module::IsVR()) {
+        if (untrusted && !Game::IsVR()) {
             // The engine's own framebuffer view: what the game's UI draws into this frame (Community Shaders points
             // it at its UI buffer while frame generation composites), so the overlay is UI to whatever presents it.
             float tw = 0.0f, th = 0.0f;
@@ -11892,14 +11893,14 @@ float4 ps_straight(VSOut i) : SV_Target {
         const bool earlierHook = ModuleAt(reinterpret_cast<const void*>(s_origPresent)) != ModuleAt(vtbl);
         // Without engine mode, Smooth Motion leaves dxgi's own Present as the only safe place to draw. Not behind
         // ENB's or ReShade's d3d11.dll: the throwaway device the dxgi search takes killed the game at start there.
-        const bool smoothMotion = mode == "auto" && !REL::Module::IsVR() && SmoothMotionLoaded() && !s_smoothMotionUiPass
+        const bool smoothMotion = mode == "auto" && !Game::IsVR() && SmoothMotionLoaded() && !s_smoothMotionUiPass
             && IsSystemModule(GetModuleHandleW(L"d3d11.dll"), L"d3d11.dll");
         if (smoothMotion)
             MgLog::info("Magelight: NVIDIA Smooth Motion is loaded and engine mode is off - drawing late, inside "
                             "dxgi's own Present (pages flicker while it is on)");
-        if (mode != "late" && !smoothMotion && (!earlierHook || REL::Module::IsVR())) {
+        if (mode != "late" && !smoothMotion && (!earlierHook || Game::IsVR())) {
             MgLog::info("Magelight: presentHook 'auto' - {}, compositing in the vtable hook",
-                REL::Module::IsVR() ? "VR" : "no earlier Present hook");
+                Game::IsVR() ? "VR" : "no earlier Present hook");
             return;
         }
         HMODULE dxgi = ModuleAt(vtbl);
@@ -12085,7 +12086,7 @@ float4 ps_straight(VSOut i) : SV_Target {
         InstallCursorAdvanceHide();
         const HMODULE chainModule = ModuleAt(vtbl);
         const bool streamlineChain = ModuleBaseNameIs(chainModule, L"sl.interposer.dll");
-        const bool smoothMotionAuto = !REL::Module::IsVR() && s_compositeMode == "auto" && SmoothMotionLoaded();
+        const bool smoothMotionAuto = !Game::IsVR() && s_compositeMode == "auto" && SmoothMotionLoaded();
         // Streamline wrapping the game's objects, even under a proxy's vtable. Loaded beside them (ENB Anti-Aliasing's
         // DLAA) it hands out none, and the UI pass ran clean there. An untrusted chain has never had the UI pass.
         const auto inStreamline = [](const void* p) { return p && ModuleBaseNameIs(ModuleAt(p), L"sl.interposer.dll"); };
@@ -12098,7 +12099,7 @@ float4 ps_straight(VSOut i) : SV_Target {
             && PageThread::SmoothMotionTakesEngineMode(!ReplacedGraphicsDlls().empty(),
                                                       streamlineWraps || s_untrustedChain.load());
         s_smoothMotionUiPass = smoothMotionAuto && !smoothMotionEngine;
-        s_engineMode = !REL::Module::IsVR() && (s_compositeMode == "engine" || smoothMotionEngine) && InstallEngineEndHook();
+        s_engineMode = !Game::IsVR() && (s_compositeMode == "engine" || smoothMotionEngine) && InstallEngineEndHook();
         if (s_smoothMotionUiPass)
             MgLog::info("Magelight: NVIDIA Smooth Motion behind a replaced graphics DLL - the UI pass, not engine mode");
         if (s_engineMode) {
@@ -12315,7 +12316,7 @@ float4 ps_straight(VSOut i) : SV_Target {
     static bool BeginGamepadBatch(bool empty)
     {
         EnsureHostSettings();   // the sink runs from kInputLoaded, before Magelight's kDataLoaded reads them
-        if (REL::Module::IsVR() || !s_gamepadTuning.enabled) return false;
+        if (Game::IsVR() || !s_gamepadTuning.enabled) return false;
         Gamepad::BatchIn in;
         in.now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
         auto* mgr = RE::BSInputDeviceManager::GetSingleton();
@@ -12729,7 +12730,7 @@ float4 ps_straight(VSOut i) : SV_Target {
                     std::string_view(e->menuName.c_str()) == RE::CursorMenu::MENU_NAME)
                     s_cursorRootStale.store(true);
                 if (e->opening && e->menuName.c_str() && !CursorHiddenInAdvance() &&
-                    std::string_view(e->menuName.c_str()) == RE::CursorMenu::MENU_NAME && !REL::Module::IsVR()) {
+                    std::string_view(e->menuName.c_str()) == RE::CursorMenu::MENU_NAME && !Game::IsVR()) {
                     GameTask::Scope scope;
                     s_cursorRehideFrames.store(8);
                     GameTask::Post([]() { if (s_focused.load()) HideVanillaCursor(true); });
@@ -12759,7 +12760,7 @@ float4 ps_straight(VSOut i) : SV_Target {
         }
         // A second cursor over a page (field reports): the game's sprite shown again after it was hidden (a cursor
         // replacer's own script, another mod), or Windows' own cursor over the game. The first few each session.
-        if (!REL::Module::IsVR()) {
+        if (!Game::IsVR()) {
             static int s_spriteReshown = 0;
             static int s_windowsShown = 0;
             bool shows = false;
@@ -12952,7 +12953,7 @@ float4 ps_straight(VSOut i) : SV_Target {
             // and a vtable write is the one thing in our always-on path that
             // could corrupt memory if the address-library id resolved wrongly.
             // The sink's unlink still contains keys while a page is focused.
-            if (REL::Module::IsVR()) {
+            if (Game::IsVR()) {
                 MgLog::info("Magelight: keyboard device poll NOT hooked (VR — the sink is the typing path)");
                 return;
             }
@@ -13586,7 +13587,7 @@ float4 ps_straight(VSOut i) : SV_Target {
     // ── 0.31.0 ──
     bool FreezeWorldAvailable()
     {
-        return !REL::Module::IsVR() && s_freezeWorldCfg.load();
+        return !Game::IsVR() && s_freezeWorldCfg.load();
     }
     int ConsoleLogLevel()
     {
@@ -13745,7 +13746,7 @@ float4 ps_straight(VSOut i) : SV_Target {
     bool GamepadAvailable()
     {
         EnsureHostSettings();
-        return !REL::Module::IsVR() && s_gamepadTuning.enabled;
+        return !Game::IsVR() && s_gamepadTuning.enabled;
     }
 
     bool GamepadConnected()

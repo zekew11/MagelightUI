@@ -1643,7 +1643,7 @@ namespace Magelight::Api4 {
             MgLog::warn("Magelight[v4]: PostGameTask refused - null function");
             return Result::InvalidArgument;
         }
-        if (!SKSE::GetTaskInterface()) return Result::NotReady;
+        if (!Magelight::Game::HasTaskQueue()) return Result::NotReady;
         Magelight::GameTask::Post([fn, user]() {
             if (const DWORD code = RunGuardedTask(fn, user); code != 0)
                 MgLog::error("Magelight[v4]: a PostGameTask function in {} faulted (0x{:08X}) - logged and skipped",

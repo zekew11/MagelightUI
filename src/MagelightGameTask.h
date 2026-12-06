@@ -21,7 +21,7 @@
 #include <thread>
 #include <utility>
 
-#include <SKSE/SKSE.h>
+#include "Game.h"
 
 namespace Magelight::GameTask
 {
@@ -90,14 +90,12 @@ namespace Magelight::GameTask
                         batch.swap(m_queue);
                     }
                     const std::size_t count = batch.size();
-                    auto* ti = SKSE::GetTaskInterface();
-                    if (!ti) {
-                        MgLog::error("Magelight: no SKSE task interface - {} game-thread post(s) dropped", count);
-                        continue;
-                    }
                     try {
-                        if (count == 1) ti->AddTask(std::move(batch.front()));
-                        else ti->AddTask([jobs = std::move(batch)]() { for (const auto& job : jobs) job(); });
+                        const bool queued = count == 1
+                            ? Game::AddTask(std::move(batch.front()))
+                            : Game::AddTask([jobs = std::move(batch)]() { for (const auto& job : jobs) job(); });
+                        if (!queued)
+                            MgLog::error("Magelight: no SKSE task interface - {} game-thread post(s) dropped", count);
                     } catch (...) {
                         MgLog::error("Magelight: a game-thread post failed - {} job(s) dropped", count);
                     }
@@ -129,11 +127,7 @@ namespace Magelight::GameTask
             detail::ThePump().Push(std::move(fn));
             return;
         }
-        auto* ti = SKSE::GetTaskInterface();
-        if (!ti) {
+        if (!Game::AddTask(std::move(fn)))
             MgLog::error("Magelight: no SKSE task interface - a game-thread post was dropped");
-            return;
-        }
-        ti->AddTask(std::move(fn));
     }
 }

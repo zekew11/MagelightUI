@@ -33,8 +33,8 @@ Phase 1 returns a safe default and logs once.
 | # | Area | Host sites (Magelight.cpp unless named) | Seam (`Game::` / `GameHost::`) | Fallout 4 (Phase 1) |
 |---|---|---|---|---|
 | 1 | Logging (done) | 519 `SKSE::log::` calls, 15 files | `MgLog::` alias | F4SE's spdlog logger |
-| 2 | Plugin entry, messages, tasks | `main.cpp`, `MagelightGameTask.h`, `MagelightApi4.cpp` PostGameTask | `Game::PostTask`, `GameHost::OnDataLoaded / OnInputLoaded / OnPreLoadGame / OnPostLoadGame / OnNewGame` | F4SE messaging and task interface (real) |
-| 3 | Runtime facts | `IsVR` (27 sites), `MagelightSysInfo.cpp` | `Game::IsVR()` (false), `Game::RuntimeLine()` | real |
+| 2 | Plugin entry, messages, tasks (done) | `main.cpp`, `MagelightGameTask.h`, `MagelightApi4.cpp` PostGameTask | `Game::HasTaskQueue()`, `Game::AddTask(fn)`; `main.cpp` is per-game (its messages already call plain `Magelight::` functions) | F4SE messaging and task interface (real) |
+| 3 | Runtime facts (done) | `IsVR` (27 sites), `MagelightSysInfo.cpp` | `Game::IsVR()` (false on Fallout 4); `main.cpp` writes the game line, `SysInfo::LogPlatform(line)` | real |
 | 4 | Renderer | `EngineDevice`, `EngineFramebufferRtv`, `InstallHook`, `LogGraphicsAdapters` | `Game::RendererDevice()`, `Game::SwapChain()`, `Game::FramebufferRtv()` | RendererData (0.1, 0.2): swapchain real; framebuffer stub |
 | 5 | Feedback | `MagelightSound.cpp`, `SetUIModeImpl` / `AfterCompose` HUD messages | `Game::PlaySound(name)`, `Game::ShowHUDMessage(text)` | 0.8: `PlayMenuSound`, `ShowHUDMessage` (real or stub) |
 | 6 | Game state, menu queries | `FrameWork`, `MenuSink`, `CheckFocusMenuClosed`, `EngineBlocksHotkey` (Api4), `OnRequestPageData`, `LogMenusOverPages`, `NoteMenuForGamepad` | `Game::PlayerReady()`, `Game::IsMenuOpen(Menu)`, `Game::MenuStackText()`, `GameHost::OnMenuOpenClose` | UI menu stack (0.4) |
