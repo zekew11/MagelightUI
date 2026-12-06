@@ -497,7 +497,35 @@ with refCount 1 (the manager's own reference) and no name, and `AllocateNewLayer
 
 ## 0.6 Composite hook
 
-_Not started._
+Spike `spikes/fo4/0.6-composite` (MgSpike06), run 2026-12-05 on AE 1.11.240 (3440x1440, vanilla + Creation Club),
+no faults. A carrier menu `MagelightOverlay` built as in 0.4 (movie `MagelightFocus.swf`, depth 18, input context
+kNone 0x22, no cursor) gets our IMenu slots 5 / 6 (PreDisplay / PostDisplay: in IMenu both are shared `ret 0` stubs,
+AE ids 2717562 / 2717553, and CursorMenu overrides neither). Blocks were drawn with `ID3D11DeviceContext1::ClearView`:
+magenta from PostDisplay, green at `Present`.
+
+**Results (the user's report and the log):**
+- **The engine calls PreDisplay and PostDisplay once per frame for an open menu**, always on the main thread (the
+  Present thread), never twice in a frame, in every menu state tried: gameplay, console, Pause Menu, Pip-Boy, and
+  with each flag set (plain, `kCustomRendering`, `kRendersUnderPauseMenu | kAdvancesUnderPauseMenu`,
+  `kRendersOffscreenTargets`).
+- **The bound target in PostDisplay is the swapchain's back buffer** (3440x1440, `R8G8B8A8_UNORM`), one target, no
+  depth target, the full-screen viewport. So the UI pass draws straight into the back buffer, and a carrier can draw
+  there as Skyrim's does.
+- **Once, as the Pip-Boy opened, PostDisplay ran with another target bound**: 3440x1440 `R11G11B10_FLOAT` (format
+  26, an HDR scene target), for one frame. The host must draw only when the bound target is the back buffer (or
+  matches its size and format), as `UiPassCompositeImpl`'s target check already does for the end-of-frame fallback.
+- **`kCustomRendering` hides the menu's own movie** (the 0.4 pink bar did not draw) while PreDisplay / PostDisplay
+  still ran: the same carrier recipe as Skyrim's (`MagelightOverlayMenu`, "kCustomRendering: nothing to draw").
+- The magenta block drew over the HUD (depth 5) and the Pause Menu (11), and over the Pip-Boy (8), as its depth 18
+  puts it; the green Present block drew over everything, the crosshair included.
+- The carrier did not hide the HUD, take input or pause the game.
+- Thread note: the carrier's ProcessMessage / AdvanceMovie ran on job threads in gameplay (as in 0.4); Display ran on
+  the main thread only.
+
+**For Phase 2 / 3:** the composite goes in the carrier's PostDisplay (`kCustomRendering`, depth 18, no input), drawn
+only when the bound target is the back buffer; Present remains the fallback (menus hidden, loading screens). An
+engine end-of-frame call (Skyrim's `75461/77246 + 0x9`) is not needed for this and is left for Phase 8, as the plan
+allows.
 
 ## 0.7 Papyrus
 
