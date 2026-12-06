@@ -166,6 +166,12 @@ build.ps1                   build → C:\b\mgl (or MG_BUILD_DIR), stage → <tha
    load boundary. The Windows cursor is
    not what a page follows, so while a page holds the mouse it is clipped to the game window (`ConfineCursor`,
    flat only) and let go on exit and on focus loss, or a freed one clicks on another monitor too.
+   **Fallout 4:** no ToggleControls and no shared copy: Magelight holds one `BSInputEnableManager` layer
+   (taken at the first hold, kept for the session) and turns off only its own bits on it; layers AND together, so
+   another mod's layer is untouched, and nothing is watched (docs/FO4_RESEARCH.md 0.5). The input stages hook the
+   receivers (`MenuControls` slot 0 before it, `PlayerControls` slot 0 after it), not a sink. MenuCursor does not
+   follow the mouse under a page (its menu is hidden), so the host's cursor runs on raw deltas at
+   `Game::DefaultCursorDeltaScale` (2) and learns a scale only from movement, never from MenuCursor's jump at open.
 7. **Own engine menu** (`MagelightFocus`, kUsesCursor) on UI-mode entry — the engine drives
    MenuCursor only while a cursor-using menu is topmost. On VR an exit with a controller button
    down that was pressed while the page was open keeps that menu and the suspended controls until
@@ -248,7 +254,10 @@ a PR that touches `src/`, `api/`, `gpu/`, `build.ps1` or the SDK.
     own binding fires (to close), and not even that while the keyboard is shared
     (invariant 30; a VR binding still closes, and a ToggleVisible binding fires
     either way). Anything looser turns a letter typed into a text field into
-    another mod's panel opening.
+    another mod's panel opening. The host's toggle key asks the same gate
+    (`Api4::EngineBlocksHotkey`) before it opens. On Fallout 4 the Pip-Boy,
+    terminals and containers do not pause, so `Game::InputMenuOpen` (any menu
+    with kUsesMenuContext but Magelight's, CursorMenu and MainMenu) gates too.
 
 16. **Ultralight load-listener callbacks can fire synchronously inside the call
     that triggers them.** `OnBeginLoading` runs INSIDE `LoadURL`, which
@@ -326,6 +335,10 @@ a PR that touches `src/`, `api/`, `gpu/`, `build.ps1` or the SDK.
     shields sinks registered later. An embedding mod's own engine menu
     (SA's live-view carrier) opens ABOVE the focus menu and so receives the
     menu-mode user events; it must swallow them.
+    **Fallout 4:** keys are Raw Input and the mute skips `BSPCKeyboardDevice::Poll` (553595 slot 1); the
+    device still emits a tap released just before Poll resumes, so the pad stage takes out a keyboard press in
+    the first 300 ms after the mute, and its release. An event taken out of the queue gets type kNone (7): the
+    queue's head cannot be unlinked, and a head zeroed to value 0 is still acted on (the Pause Menu opened).
 18. **The world freeze lives and dies with the pause.** `kFreezeFrameBackground`
     on `MagelightFocus` is set only while that menu carries `kPausesGame` and
     the game is paused, and is cleared BEFORE `kPausesGame` on every unpause
@@ -336,6 +349,9 @@ a PR that touches `src/`, `api/`, `gpu/`, `build.ps1` or the SDK.
     The flag-only freeze, the HUD drawing under it and skip-capture are inferred
     from the engine and the PrismaUI recipe, not yet run in game: the UI-pass
     stop/resume log lines (`NoteUiPassState`) are how a test confirms them.
+    **Fallout 4:** the engine counts open menus' pause and freeze in `UI +0x1E0` / `+0x1EC` and takes a count
+    back by the flag it sees at the close, so a flag changed in place on the open focus menu moves its count by
+    hand (`FlipFocusFlag`); the freeze shows a blurred still frame (run in game, 2026-12-05).
 19. **The last-resort font must load.** WebCore's `lastResortFallbackFont`
     cannot go on without the font of `FontLoader::fallback_font()`: Ultralight 1.4
     dereferenced it without a null check (an access violation inside a frame,

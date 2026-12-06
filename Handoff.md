@@ -9,10 +9,11 @@ spike found). The project rules are in `CLAUDE.md`.
 the badge: it draws in game across load, New Game, quit to the main menu and load again, and alt-tab, with the
 page thread on (async GPU), off (the fiber) and with `forceCpu`; the log is clean. The app page waits for UI mode
 (Phase 3), as the exit's split allowed.
-**Phase 3 (UI mode, menus and cursor) is under way**; see "Phase 3 (in progress)" below for what runs in game and
-what is left. Its other open items are under "Open items carried forward".
+**Phase 3 (UI mode, menus and cursor) is done** (2026-12-06): every exit item ran in game but a menu opened by a
+script over an open page, which cannot be made by hand while the keyboard is muted. See "Phase 3 (done)" below.
+Next: Phase 4 (keyboard, text and IME); much of its keyboard mute is already in (Phase 3 pulled it forward).
 
-### Phase 3 (in progress, 2026-12-05)
+### Phase 3 (done 2026-12-06)
 
 In game and working (runs of 2026-12-05):
 - **3a menus:** `MagelightFocus` (depth 18, kBasicMenuNav) and the overlay are the game's IMenu with copied vtables
@@ -25,8 +26,11 @@ In game and working (runs of 2026-12-05):
   Page Up, Home, F6, F7 hotkeys work; clicks, hover and typing reach the pages.
 - **Cursor:** MenuCursor's position (+0x24 / +0x28, back-buffer pixels) is read and written. The game's cursor is
   hidden in CursorMenu's AdvanceMovie (245579 slot 4) with `menuCanBeVisible`. MenuCursor does not move under the
-  mouse while ours is up, so the host integrates raw deltas ("MenuCursor stalled"); its scale estimate grew run to
-  run (2.35, 3.50, 4.47): check it before relying on it.
+  mouse while ours is up, so the host integrates raw deltas ("MenuCursor stalled"). Its scale grew at every entry
+  (2.35, 3.50, 4.47), learned from MenuCursor's jump when its menu opens: the host now learns only from movement,
+  and Fallout 4 starts at `Game::DefaultCursorDeltaScale` 2 (1 was a little slow; 2 feels right, 2026-12-06).
+- **Toggle key gated:** Page Up asks `Api4::EngineBlocksHotkey` before it opens (it opened over the Pip-Boy); shared
+  host code, so Skyrim's toggle key is gated too. CLAUDE.md invariants 6, 15, 17 and 18 have Fallout 4 notes.
 - **Keyboard mute:** `BSPCKeyboardDevice::Poll` (553595 slot 1) is skipped while UI mode is on and after it until no
   key is down (1.5 s cap). The toggle key closes from the window path (`PeekHotkey`, shared host code), since the
   muted stage never sees it.
@@ -61,10 +65,10 @@ In game and working (runs of 2026-12-05):
   CursorMenu 0x2800840 (none with 0x8); PipboyMenu 0xACA145 d8, ContainerMenu 0x80DA54C d6, PauseMenu 0x84C8E5D
   d11, Console 0x8C7 d19, MainMenu 0x80C8ECD d14, LoadingMenu 0x8AC1 d14, MagelightFocus 0x84C d18.
 
-Left in Phase 3: other
-menus over a page (Pip-Boy, terminal, console, the cursor pin); the post-exit key trace in `GameFO4.cpp`
-(`TraceAfterUnmute`) can go once 3c is done. `views/config` (the React example) needs Node.js, which is not
-installed here.
+Not done in Phase 3 (carried): a menu opened by a script over a page (the cursor pin, `InstallCursorPin`, is still a
+stub; the AdvanceMovie hide covers a reopened CursorMenu); `EndControlsHold` is VR / gamepad only and waits for the
+pad (Phase 5); a pause changed in place on an open page has no caller on Fallout 4 yet. `views/config` (the React
+example) needs Node.js, which is not installed here.
 
 ### Phase 1 (done 2026-12-05)
 
@@ -224,7 +228,7 @@ Carried into Phase 3 and later (not part of Phase 2's exit):
 
 ## Deployed right now
 
-The Phase 3 build (commit `5ae8789`, built with `build.ps1 -Examples`) is in the MO2 mod "Magelight FO4 Spikes":
+The Phase 3 build (commit `7e33669`, built with `build.ps1 -Examples`) is in the MO2 mod "Magelight FO4 Spikes":
 `F4SE\`, `Interface\` and `Magelight\` (the example manifest mods) are deployed.
 `F4SE\Plugins\Magelight\Magelight.json` in that mod is `{ "demoViews": true }` (the runtime-dir fallback, used
 because there is no `My Games\Fallout4\F4SE\Magelight.json`; keep test settings in the mod, not the Documents
