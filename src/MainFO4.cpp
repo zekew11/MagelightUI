@@ -75,6 +75,8 @@ static void InitializeLogging()
     logPath += ".log";
 
     try {
+        std::error_code ec;
+        std::filesystem::create_directories(logPath.parent_path(), ec);
         auto sink = std::make_shared<WideFileSink>(logPath);
         auto log = std::make_shared<spdlog::logger>("global log", std::move(sink));
         // Info by default (Magelight.json "logLevel" changes it); every line is flushed, so a crash keeps it.
@@ -123,11 +125,12 @@ static void OnF4SEMessage(F4SE::MessagingInterface::Message* msg)
 
 F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* a_f4se)
 {
+    // Init first: CommonLibF4's log_directory() names the folder from the save-folder name Init stores ("Fallout4");
+    // before it the path is My Games\F4SE, the log cannot open and report_and_fail ends the game (Phase 1's first run).
+    // false: CommonLib's own log setup would open Magelight.log under a second logger.
+    F4SE::Init(a_f4se, false);
     InitializeLogging();
     MgLog::info("{} v{} loading (built {} {})", PLUGIN_NAME, PLUGIN_VERSION, __DATE__, __TIME__);
-
-    // false: CommonLib's own log setup would reopen (truncate) Magelight.log and replace the logger above.
-    F4SE::Init(a_f4se, false);
     Magelight::Papyrus::Register();   // before the runtime check: scripts must always find their natives
 
     Magelight::InstallCrashTelemetry();
