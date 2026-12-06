@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 # NG spike: checks the seam's addresses on Next-Gen 1.10.984 (read only; docs in src/main.cpp).
-project(MgSpikeNG VERSION 0.1.0 LANGUAGES CXX)
+project(MgSpikeNG VERSION 0.2.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

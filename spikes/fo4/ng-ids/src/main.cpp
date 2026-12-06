@@ -19,11 +19,13 @@
 
 #include <Windows.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <format>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -95,6 +97,44 @@ namespace
 	std::atomic<int> g_pass{ 0 };
 	std::mutex g_hitsLock;
 	std::uintptr_t g_menuCursor = 0;   // the MenuCursor object the scan found (its slot's target, or in place)
+	std::vector<std::pair<std::string, std::uintptr_t>> g_objects;   // class -> object in place (first hit), for the pointer search
+	std::uintptr_t g_textBegin = 0, g_textEnd = 0;
+
+	// ── Call sites: `mov rcx, [rip+d]` within 48 bytes before an E8 call to a target ──
+	struct CallHit
+	{
+		int            target;
+		std::uintptr_t slot;
+	};
+	int FindCalls(std::uintptr_t begin, std::uintptr_t end, const std::uintptr_t* targets, int nTargets, CallHit* out, int maxOut) noexcept
+	{
+		int n = 0;
+		__try {
+			const auto* b = reinterpret_cast<const std::uint8_t*>(begin);
+			const std::size_t len = end - begin;
+			for (std::size_t i = 64; i + 5 <= len && n < maxOut; ++i) {
+				if (b[i] != 0xE8) continue;
+				const std::int32_t rel = *reinterpret_cast<const std::int32_t*>(b + i + 1);
+				const std::uintptr_t dest = begin + i + 5 + static_cast<std::intptr_t>(rel);
+				int t = -1;
+				for (int k = 0; k < nTargets; ++k) {
+					if (targets[k] == dest) t = k;
+				}
+				if (t < 0) continue;
+				for (std::size_t back = 7; back <= 48; ++back) {
+					const std::size_t j = i - back;
+					if (b[j] == 0x48 && b[j + 1] == 0x8B && b[j + 2] == 0x0D) {
+						const std::int32_t d = *reinterpret_cast<const std::int32_t*>(b + j + 3);
+						out[n++] = { t, begin + j + 7 + static_cast<std::intptr_t>(d) };
+						break;
+					}
+				}
+			}
+		} __except (EXCEPTION_EXECUTE_HANDLER) {
+			return -n - 1;
+		}
+		return n;
+	}
 
 	// ── SEH reads (no C++ objects in these frames) ───────────────────────────────────────────────────
 	bool ReadQ(std::uintptr_t a, std::uintptr_t& out) noexcept
@@ -176,6 +216,7 @@ namespace
 			const std::uintptr_t b = g_base + sec->VirtualAddress, e = b + sec->Misc.VirtualSize;
 			if (!std::strcmp(name, ".data")) { g_dataBegin = b; g_dataEnd = e; }
 			if (!std::strcmp(name, ".rdata")) { g_rdataBegin = b; g_rdataEnd = e; }
+			if (!std::strcmp(name, ".text")) { g_textBegin = b; g_textEnd = e; }
 			logger::info("  section {:8} +0x{:X} .. +0x{:X}", name, sec->VirtualAddress, sec->VirtualAddress + sec->Misc.VirtualSize);
 		}
 	}
@@ -241,16 +282,82 @@ namespace
 			for (const char* want : kScanClasses) {
 				if (cls == want) {
 					logger::info("SCAN {:28} {:15} at +0x{:07X} (its id: map the offset offline)", cls, how, a - g_base);
-					if (cls == ".?AVMenuCursor@@") {
-						std::lock_guard lock(g_hitsLock);
-						if (!g_menuCursor) g_menuCursor = InRdata(q) ? a : q;
-					}
+					std::lock_guard lock(g_hitsLock);
+					if (cls == ".?AVMenuCursor@@" && !g_menuCursor) g_menuCursor = InRdata(q) ? a : q;
+					const std::uintptr_t obj = InRdata(q) ? a : q;
+					bool seen = false;
+					for (const auto& o : g_objects) seen = seen || o.first == cls;
+					if (!seen) g_objects.emplace_back(cls, obj);
 					++hits;
 				}
 			}
 		}
 		const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
 		logger::info("SCAN done: {} hits in {} ms (.data +0x{:X} .. +0x{:X})", hits, ms, g_dataBegin - g_base, g_dataEnd - g_base);
+	}
+
+	// Pointer slots: qwords in .data that hold the address of an object the scan found, or of the objects the
+	// UIMessageQueue / ControlMap candidates point to (no RTTI to scan for).
+	std::uintptr_t SlotObject(std::uint64_t ngId, std::uint64_t aeId);
+	void FindPointerSlots()
+	{
+		std::vector<std::pair<std::string, std::uintptr_t>> want;
+		{
+			std::lock_guard lock(g_hitsLock);
+			want = g_objects;
+		}
+		if (const auto o = SlotObject(2689091, 4796377)) want.emplace_back("UIMessageQueue object (via its candidate slot)", o);
+		if (const auto o = SlotObject(2692014, 4799307)) want.emplace_back("ControlMap object (via its candidate slot)", o);
+		for (const auto& [cls, obj] : want) {
+			int hits = 0;
+			for (std::uintptr_t a = g_dataBegin; a + 8 <= g_dataEnd; a += 8) {
+				std::uintptr_t q = 0;
+				if (ReadQ(a, q) && q == obj) {
+					logger::info("PTR  {:46} object +0x{:07X} <- slot at +0x{:07X}", cls, obj - g_base, a - g_base);
+					++hits;
+				}
+			}
+			if (!hits) logger::info("PTR  {:46} object +0x{:07X} <- no slot in .data", cls, obj - g_base);
+		}
+	}
+
+	void FindCallSlots()
+	{
+		struct Fn
+		{
+			const char*   what;
+			std::uint64_t id;
+		};
+		static constexpr Fn kFns[] = {
+			{ "UI::RegisterMenu (rcx = UI)", 2284766 },
+			{ "UIMessageQueue::AddMessage (rcx = queue)", 2284929 },
+			{ "BSScaleformManager::LoadMovie (rcx = manager)", 2287422 },
+			{ "BSInputEnableManager::AllocateNewLayer (rcx = manager)", 2268244 },
+			{ "BSInputEnableManager::EnableUserEvent (rcx = manager)", 2268263 },
+		};
+		constexpr int kN = static_cast<int>(std::size(kFns));
+		std::uintptr_t targets[kN]{};
+		for (int k = 0; k < kN; ++k) targets[k] = Resolve(kFns[k].id).value_or(0);
+		static CallHit hits[20000];
+		const int n = FindCalls(g_textBegin, g_textEnd, targets, kN, hits, static_cast<int>(std::size(hits)));
+		if (n < 0) logger::info("CALL the .text walk faulted after {} hits", -n - 1);
+		const int count = n < 0 ? -n - 1 : n;
+		for (int k = 0; k < kN; ++k) {
+			std::map<std::uintptr_t, int> tally;
+			int calls = 0;
+			for (int i = 0; i < count; ++i) {
+				if (hits[i].target == k) {
+					++calls;
+					if (hits[i].slot >= g_dataBegin && hits[i].slot < g_dataEnd) ++tally[hits[i].slot];
+				}
+			}
+			std::vector<std::pair<int, std::uintptr_t>> top;
+			for (const auto& [slot, c] : tally) top.emplace_back(c, slot);
+			std::sort(top.rbegin(), top.rend());
+			std::string line;
+			for (std::size_t i = 0; i < top.size() && i < 3; ++i) line += std::format(" +0x{:07X} x{}", top[i].second - g_base, top[i].first);
+			logger::info("CALL {:58} {} calls with a mov rcx,[rip+d] before;{}", kFns[k].what, calls, line.empty() ? " none" : line);
+		}
 	}
 
 	std::uintptr_t SlotObject(std::uint64_t ngId, std::uint64_t aeId)
@@ -324,6 +431,33 @@ namespace
 		}
 	}
 
+	// In game: 40 s of the fields the player can move (the console raises text entry, the Pip-Boy pauses or not).
+	void Watch()
+	{
+		logger::info("WATCH 40 s: open and close the console, then the Pip-Boy, then the Pause Menu");
+		const auto ui = SlotObject(2689028, 4796314);
+		const auto cm = SlotObject(2692014, 4799307);
+		std::uint32_t last[3] = { 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF };
+		for (int t = 0; t < 160; ++t) {
+			std::uint32_t now[3]{};
+			if (cm) ReadU32(cm + 0x140, now[0]);
+			now[0] &= 0xFF;
+			if (ui) {
+				ReadU32(ui + 0x1E0, now[1]);
+				ReadU32(ui + 0x190 + 0x10, now[2]);
+			}
+			if (std::memcmp(now, last, sizeof(now)) != 0) {
+				std::string top;
+				std::uintptr_t data = 0, menu = 0;
+				if (ui && now[2] && ReadQ(ui + 0x190, data) && ReadQ(data + 8 * (now[2] - 1), menu)) top = ObjectClass(menu);
+				logger::info("WATCH t={:5.2f}s text entry {}, pause count {}, {} menus, top {}", t * 0.25, now[0], now[1], now[2], top);
+				std::memcpy(last, now, sizeof(now));
+			}
+			std::this_thread::sleep_for(std::chrono::milliseconds(250));
+		}
+		logger::info("WATCH done");
+	}
+
 	void Later(const char* when, int delaySeconds)
 	{
 		std::thread([when, delaySeconds] {
@@ -332,7 +466,12 @@ namespace
 			logger::info("=== pass {} ({}) ===", n, when);
 			CheckSlots();
 			if (n == 1 || n == 2) Scan();   // the main menu and the first load
+			if (n == 1) {
+				FindPointerSlots();
+				FindCallSlots();
+			}
 			CheckFields();
+			if (n == 2) Watch();
 			logger::info("=== pass {} done ===", n);
 		}).detach();
 	}
@@ -347,7 +486,7 @@ namespace
 
 F4SE_EXPORT constinit auto F4SEPlugin_Version = []() noexcept {
 	F4SE::PluginVersionData data{};
-	data.PluginVersion({ 0, 1, 0, 0 });
+	data.PluginVersion({ 0, 2, 0, 0 });
 	data.PluginName("MgSpikeNG");
 	data.AuthorName("Magelight FO4 port");
 	data.UsesAddressLibrary(true);
