@@ -5,7 +5,7 @@ spike found). The project rules are in `CLAUDE.md`.
 
 ## Where we are
 
-**Phase 0 (research spikes): 0.1 to 0.7 are done. Next is 0.8, sounds, HUD messages and text entry.**
+**Phase 0 (research spikes) is done: 0.1 to 0.8. Next is Phase 1 (PortingPlan.md).**
 
 | Spike | Status | Result in one line |
 |---|---|---|
@@ -16,7 +16,7 @@ spike found). The project rules are in `CLAUDE.md`.
 | 0.5 controls | done | one input-enable layer, gameplay 0xFE7 off; layers AND together; `tfc` forces past them; a load resets them |
 | 0.6 composite hook | done | a `kCustomRendering` carrier's PostDisplay runs once a frame on the main thread with the back buffer bound (check it: once it was an HDR target) |
 | 0.7 Papyrus | done | BindNativeMethod works on AE with port patch 0003; never include `RE/Fallout.h` (load-time OG ids); the game compiler runs from the command line |
-| 0.8 sounds/HUD/text entry | **next** | |
+| 0.8 sounds/HUD/text entry | done | `PlayMenuSound` by EditorID (case-insensitive); `ShowHUDMessage`; text entry = `ControlMap +0x140` count (no AE setter id), and it stops the game's keyboard controls |
 
 ## Decisions in force
 
@@ -71,7 +71,7 @@ spike found). The project rules are in `CLAUDE.md`.
 
 ## Deployed right now
 
-`MgSpike07.dll` and `Scripts\MgSpike07*.pex` (0.7) are in the spikes mod: console `cgf "MgSpike07Test.Run"`. Replace them with the 0.8 spike.
+`MgSpike08.dll` (0.8) is in the spikes mod: F7 plays sounds, F8 shows HUD messages, F11 raises the text-entry count. Remove it before Phase 1 testing.
 
 ## More tools
 

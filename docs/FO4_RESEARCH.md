@@ -572,4 +572,38 @@ warning, and all of them worked from compiled Papyrus (`cgf "MgSpike07Test.Run"`
 
 ## 0.8 Sounds, HUD and text entry
 
-_Not started._
+Spike `spikes/fo4/0.8-ui` (MgSpike08), run 2026-12-05 on AE 1.11.240, no faults. Every call ran on the main thread
+(the window procedure).
+
+**AE addresses** (powerof3/CommonLibF4, MIT, as hints; disassembled, prologues checked at load, used in game):
+
+| What | AE id | Notes |
+|---|---|---|
+| `UIUtils::PlayMenuSound(const char* editorID)` | 2249707 | looks the name up (2214758), then `BSAudioManager::GetSoundHandleByName` (2267105) on the manager (2267093) and plays; alandtse's 1227993 is OG |
+| `SendHUDMessage::ShowHUDMessage(message, sound, throttle, warning)` | 2222440 | builds the message and sends it to the HUD (2222482) |
+| `ControlMap` singleton | 4799307 | `byTextEntryCount` at `+0x140` (alandtse and powerof3 agree) |
+| `ControlMap::SetTextEntryMode(bool)` | **no AE id** (NG 2268339 absent) | at AE `+0x166FCC0`, between its NG neighbours 2268338 / 2268341: `inc byte [rcx+0x140]` on true, `dec` (floored at 0) on false, nothing else. The host does the same write itself |
+
+**Sounds.** `tools/esm_sndr.py` lists the SNDR records of a plugin: `Fallout4.esm` has 5475, 576 with EditorIDs
+starting `UI` (`0.8-ui/ui_sounds.tsv`, FormID and EditorID). By name through `PlayMenuSound`:
+- heard: `UIMenuOK`, `UIMenuCancel`, `UIMenuPrevNext`, `UIMenuFocus`, `UIMenuPopUpGeneric`, `UISelectOn`, `UISelectOff`,
+  `UIPipBoyOKPress`, `UIQuestNew`, and `uimenuok`: **the lookup is case-insensitive**;
+- silent: `UIMenuInactive` (it exists in `Fallout4.esm`; silent here, maybe in this context), Skyrim's `UIMenuOKSD`
+  and an unknown name, both **safely** (no fault, no log).
+Skyrim's built-ins map to `ok`/`click` `UIMenuOK`, `cancel` `UIMenuCancel`, `prevnext` `UIMenuPrevNext`,
+`focus`/`hover` `UIMenuFocus`, `inactive` `UIMenuInactive`; `open` / `close` need a choice (Skyrim's blade sounds have
+no FO4 counterpart: `UIMenuPopUpGeneric`, `UISelectOn` / `UISelectOff` are candidates). `PlayMenuSound` plays by
+EditorID, so the generated table can be EditorIDs; a `Plugin.esp|0xFormID` sound needs the form's EditorID or another
+call (`BSAudioManager` by form, not tested).
+
+**HUD messages.** `ShowHUDMessage` shows its text in the top-left notification area (as Papyrus `Debug.Notification`):
+- the sound argument plays with it (`UIMenuOK` heard);
+- `warning` true looked the same as plain on the HUD;
+- `throttle` true dropped a second identical message sent at once (one shown); with it false both showed.
+
+**Text entry.** The console raises the count itself (0 → 1 while it is open, then back), and a share of ours stacks
+with it (1 → 2 with the console open over ours, back to 1). **Unlike Skyrim, the count is not only a signal for other
+mods: while it is above 0, the game's keyboard controls stop** (WASD, jump, Tab, Escape did nothing); mouse look and
+the console key `~` still worked. So raising it while a page text field has focus also keeps typed keys from the
+game's controls, but not `~` (the keyboard mute, 0.3b, still has to) and not the mouse (UI mode's layer, 0.5).
+
