@@ -132,6 +132,36 @@ namespace Magelight::Game
     /// Sets the open focus menu's pause flag in place and moves the engine's pause count by hand to match (the
     /// close then balances against the flag it sees). False when the menu is not open. Game thread.
     bool SetFocusMenuPause(bool pause);
+
+    // ── The engine's end of frame (area 8) ───────────────────────────────────
+
+    /// Hooks the engine's end-of-frame call: GameHost::OnEngineFrameEnd runs right after it, on the thread that
+    /// ran it. False (nothing changed) when the call site's bytes are not the expected call, so a game version that
+    /// moved it keeps the other composite paths. Installed at most once. Flat only.
+    bool InstallEngineEndHook();
+
+    // ── Controls and text entry (area 10) ───────────────────────────────────
+    // What UI mode turns off of the game's own controls while a page holds the input, and gives back. Game thread.
+
+    /// Suspends (true) or gives back (false) the game controls UI mode holds: movement, looking, activate, the
+    /// menus, the camera; fighting too when withFighting (no focus menu, whose menu context keeps attack and block
+    /// from the game otherwise). The suspend takes only the controls that are on, and the give-back turns on only
+    /// what it took, so a control another mod turned off stays off. It never bakes into a save.
+    void SuspendControls(bool suspend, bool withFighting);
+
+    /// The controls need watching a few times a second (a hold is on, or a copy of the controls the game writes back
+    /// later still has some off because of one): the host then posts WatchControls.
+    bool ControlsWorkPending();
+    void WatchControls();
+
+    /// At a load boundary: the load sets the controls, and a copy from before it is no longer written back.
+    void ForgetControlCopies();
+
+    /// Raises (true) or lowers (false) one share of the game's text-entry count. Balanced by the caller.
+    void SetTextEntry(bool on);
+
+    /// The engine's input-context stack, bottom to top, for the gamepad trace. Read without a lock.
+    std::string InputContextStackText();
 }
 
 // What the engine tells the host: defined in the host (Magelight.cpp), called by the game's implementation.
@@ -161,4 +191,7 @@ namespace Magelight::GameHost
 
     /// The overlay's PostDisplay: once a frame while it is open, main thread, the frame's target bound.
     void OnOverlayPostDisplay();
+
+    /// Right after the engine's end-of-frame call (Game::InstallEngineEndHook).
+    void OnEngineFrameEnd();
 }
