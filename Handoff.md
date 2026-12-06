@@ -17,7 +17,38 @@ spike found). The project rules are in `CLAUDE.md`.
 | 7 Papyrus, manifest, sounds and messages | done 2026-12-06 |
 | D7 events to Papyrus | done 2026-12-06 (F4SE external events) |
 | 8 composite modes and compatibility | done 2026-12-06 (ENB, ReShade, upscalers, frame generation, Smooth Motion, overlays: untested, listed so) |
-| **9 hardening and tests** | **next** |
+| **9 hardening and tests** | **in progress**: kits, desktop tools and stack runs done 2026-12-06; **the soak next** |
+
+### Phase 9 (in progress, 2026-12-06)
+
+Done:
+- **In-game plugins on F4SE** (`eedcc05`): `tools/ingame/MgTestPlugin.h` gives MgA11yTest and MgPageRootTest their
+  plugin record, log (`My Games\Fallout4\F4SE\<name>.log`) and data-loaded call for F4SE or SKSE; on Fallout 4 the
+  checks run at kGameDataReady as one F4SE task on the main thread. Built with `cmake -DMG_TEST_PLUGINS=ON C:\mgl`
+  then the two targets (turned off again after). MgStackTest and MgLoadTest are manifest mods: unchanged.
+- **Desktop tools** (scratchpad runner, all 25 `build.bat`s), plain, `MG_PAGE_FIBER=1` and `MG_PAGE_THREAD=1`: every
+  test passes in all three. Not run: `bench-test` (a two-build comparison, takes arguments), `desktop-harness` (not a
+  test), `ime-box-test` (needs Node.js). `pagethread-test`'s "the game thread's Go and TakeAll never take a
+  millisecond" failed once while the other tools loaded the machine; three runs alone passed.
+- **In game, run A (page thread on):** MgPageRootTest 18 PASS and the three boxes PASS (`control` refused); MgA11yTest
+  `a11y=1`, listener registered, page / focus / edit messages from the pages used; MgStackTest 16 of 16 (F8:
+  `"hotkeys": { "MgStackTest/test": "F8" }`, F7 is the example panel's); MgLoadTest: the game thread stayed at
+  0.12-0.19 ms a frame at every load (script 2-20 ms, layout), the page thread took the load (20 ms: the page at
+  49-50 frames/s); Hang: the watchdog's `the page thread has been in its page work ... for 5 s`, Escape gave the
+  controls back, `page thread: 0 frames` after (`views=4`: the badge and the page-root boxes, not the panel).
+- **Run B (`pageThread` false, the fiber):** MgStackTest 16 of 16; MgLoadTest's load in the game's frame (5 ms ->
+  4.9, 10 -> 9.9, 20 -> 19.8 ms, about 41 frames/s: the drop the user saw).
+- **Run C (`ulFiberMB` 0, the game's stack, about 1 MB left at Present, no guarantee):** MgStackTest 16 of 16, the
+  three layout tests included.
+- **Run D (low memory):** `lowMemoryFloorMB` 16384 did not raise the guard: this PC (31.7 GB RAM, RX 6800 16 GB) has
+  page files that can still grow by 91 GB, counted as free commit, so the most the setting can ask (about 39 GB at
+  3440x1440) fits. The guard's raise is untested in game here; `lowmemory-test` checks its rules. No default changed:
+  there is no Fallout 4 field data yet.
+
+Next: the soak (about two hours, ~50 quick save / load cycles, Main Menu loads, a New Game, pages opened and left to
+hibernate), then read the whole log. The deployed mod holds the kits (`Magelight\MgStackTest`, `Magelight\MgLoadTest`,
+`MgPageRootTest\`, `F4SE\Plugins\MgA11yTest.dll`, `MgPageRootTest.dll`) and `Magelight.json` is
+`{ "demoViews": true, "hotkeys": { "MgStackTest/test": "F8" } }`.
 
 ### Phase 8 (done 2026-12-06)
 
