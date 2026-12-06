@@ -15,10 +15,10 @@ spike found). The project rules are in `CLAUDE.md`.
 | 5 gamepad | **deferred**: the user has no controller; spike 0.3 never ran one, and the pad stage sees every pad event, so it waits for a real XInput pad rather than being ported blind |
 | 6 main-menu and loading-screen pages | done 2026-12-06 |
 | 7 Papyrus, manifest, sounds and messages | done 2026-12-06 |
-| D7 events to Papyrus | decided 2026-12-06 (F4SE external events, spike passed); built, **the in-game run next** |
-| **8 composite modes and compatibility** | after the D7 run |
+| D7 events to Papyrus | done 2026-12-06 (F4SE external events) |
+| **8 composite modes and compatibility** | **next** |
 
-### D7 events to Papyrus (built 2026-12-06, not yet run in game)
+### D7 events to Papyrus (done 2026-12-06)
 
 Decided with the user: F4SE's external events, callback `(string strArg, int view)`. The spike
 `spikes/fo4/d7-events` passed on AE (`docs/FO4_RESEARCH.md` D7: delivery, a dispatch from an F4SE task, survival
@@ -45,7 +45,12 @@ Built into the host:
 tried; and the quest's ViewDomReady text went through `mlDemoSet`, which `Run`'s own Call overwrote (the two run in
 no fixed order in the VM). The view is a `panel` now, and the quest writes to the page's own list (`mlDemoEvent`).
 
-**The run (exit):** with `MagelightScriptDemo.esp` enabled, `Run` shows the page with "Quest: heard ViewDomReady";
+**Second run (2026-12-06 11:14, after a game restart): the exit passed.** The quest had registered in the first run
+only; F4SE's co-save kept it. ViewDomReady, `Magelight_JS_mlDemoSend` (the button, twice), UIModeExited and
+JSResult each reached it (1 script, 1 dispatch) and showed on the page and as notifications; UIModeEntered, which
+the quest does not register for, reached none. UI mode on and off as expected.
+
+**The exit, as planned:** with `MagelightScriptDemo.esp` enabled, `Run` shows the page with "Quest: heard ViewDomReady";
 `Open` + the button reaches the quest (a notification, the OK sound, "Quest: heard the page: click 1"); Escape gives
 "UI mode closed"; `Ask` gives "EvalAsync answered: title|...". After a game restart and load, the same without the
 quest registering again.
