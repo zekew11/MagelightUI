@@ -37,7 +37,14 @@ In game and working (runs of 2026-12-05):
   acted on: a taken-out event's type is now set to kNone (7), which fixed it. This applies to every event the host
   consumes.
 
-Left in Phase 3: 3c, the controls layer (suspend and restore, another mod's layer off), pause / freeze, and other
+- **Controls (3c):** one `BSInputEnableManager` layer (0.5), taken at the first hold and kept, turns off
+  movement, look, activate, menu, POV, sneak, Pip-Boy, zoom, jump, VATS (and fighting without a focus menu); the
+  give-back turns on exactly those. Run 2026-12-05: attack and zoom stopped under a page, everything came back after
+  Escape and after quick F7 toggles. A load with a page open cannot be made by hand (F9 and the console are keys the
+  mute keeps from the game, as it should); `ForceExitUIMode` at the load boundary and the load's own layer reset
+  (0.5) cover it. Another mod's layer was checked in 0.5, not again here.
+
+Left in Phase 3: pause / freeze, and other
 menus over a page (Pip-Boy, terminal, console, the cursor pin); the post-exit key trace in `GameFO4.cpp`
 (`TraceAfterUnmute`) can go once 3c is done. `views/config` (the React example) needs Node.js, which is not
 installed here.
@@ -200,7 +207,7 @@ Carried into Phase 3 and later (not part of Phase 2's exit):
 
 ## Deployed right now
 
-The Phase 3 build (commit `2985f20`, built with `build.ps1 -Examples`) is in the MO2 mod "Magelight FO4 Spikes":
+The Phase 3 build (commit `2ba3992`, built with `build.ps1 -Examples`) is in the MO2 mod "Magelight FO4 Spikes":
 `F4SE\`, `Interface\` and `Magelight\` (the example manifest mods) are deployed.
 `F4SE\Plugins\Magelight\Magelight.json` in that mod is `{ "demoViews": true }` (the runtime-dir fallback, used
 because there is no `My Games\Fallout4\F4SE\Magelight.json`; keep test settings in the mod, not the Documents
