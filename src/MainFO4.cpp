@@ -33,11 +33,11 @@ namespace Magelight::Game
 }
 
 // The plugin record F4SE reads before loading (the NG-style F4SEPlugin_Version). The version derives from CMake
-// (PLUGIN_VERSION_MAJOR/MINOR/PATCH), the single source of truth. Address-library ids only: AE 1.11.240 is the
+// (PLUGIN_VERSION_MAJOR/MINOR/PATCH/BUILD, PortingPlan.md D6), the single source of truth. Address-library ids only: AE 1.11.240 is the
 // runtime this build is checked on (D1); others join as Phase 10b checks them.
 F4SE_EXPORT constinit auto F4SEPlugin_Version = []() noexcept {
     F4SE::PluginVersionData data{};
-    data.PluginVersion({ PLUGIN_VERSION_MAJOR, PLUGIN_VERSION_MINOR, PLUGIN_VERSION_PATCH, 0 });
+    data.PluginVersion({ PLUGIN_VERSION_MAJOR, PLUGIN_VERSION_MINOR, PLUGIN_VERSION_PATCH, PLUGIN_VERSION_BUILD });
     data.PluginName("Magelight");
     data.AuthorName("Severause");
     data.UsesAddressLibrary(true);

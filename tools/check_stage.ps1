@@ -82,7 +82,7 @@ foreach ($f in $required) {
 
 # 4. version coherence
 $cmake = Get-Content (Join-Path $root "CMakeLists.txt") -Raw
-$m = [regex]::Match($cmake, 'VERSION\s+(\d+\.\d+\.\d+)')
+$m = [regex]::Match($cmake, 'VERSION\s+(\d+\.\d+\.\d+(?:\.\d+)?)')
 if (-not $m.Success) { Fail "CMakeLists.txt: no project VERSION" } else {
     $ver = $m.Groups[1].Value
     if (Test-Path $hostDll) {

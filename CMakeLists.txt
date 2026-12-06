@@ -10,7 +10,7 @@ endif()
 
 project(
     Magelight
-    VERSION 1.10.0
+    VERSION 1.10.0.0
     LANGUAGES CXX
 )
 
@@ -154,6 +154,9 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE
     PLUGIN_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
     PLUGIN_VERSION_MINOR=${PROJECT_VERSION_MINOR}
     PLUGIN_VERSION_PATCH=${PROJECT_VERSION_PATCH}
+    # PortingPlan.md D6: the fourth number counts Fallout 4 builds on the upstream base the first three name. The
+    # packed host version (hostVersionNumber, minHost) stays the first three's: it gates upstream features.
+    PLUGIN_VERSION_BUILD=${PROJECT_VERSION_TWEAK}
     _SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING
     NOMINMAX
     WIN32_LEAN_AND_MEAN
