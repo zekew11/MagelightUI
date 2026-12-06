@@ -2457,32 +2457,16 @@ namespace Magelight {
         MgLog::info("Magelight: requestPageData('{}') — gathering on game thread",
             arg ? arg : "");
         GameTask::Post([]() {
-            std::string name = "?", loc;
-            int gold = 0, level = 0, hp = 0, hpMax = 0;
-            if (auto* pc = RE::PlayerCharacter::GetSingleton()) {
-                if (const char* n = pc->GetDisplayFullName()) name = n;
-                gold = pc->GetGoldAmount();
-                level = static_cast<int>(pc->GetLevel());
-                if (auto* avo = pc->AsActorValueOwner()) {
-                    hp = static_cast<int>(avo->GetActorValue(RE::ActorValue::kHealth));
-                    hpMax = static_cast<int>(avo->GetPermanentActorValue(RE::ActorValue::kHealth));
-                }
-                if (auto* l = pc->GetCurrentLocation()) {
-                    if (l->GetName()) loc = l->GetName();
-                }
-                if (loc.empty()) {
-                    if (auto* cell = pc->GetParentCell()) {
-                        if (cell->GetFullName()) loc = cell->GetFullName();
-                    }
-                }
-            }
+            Game::PlayerSummary p;
+            p.name = "?";
+            Game::ReadPlayerSummary(p);
             const std::string json =
-                "{\"name\":\"" + JsonEscape(name) +
-                "\",\"level\":" + std::to_string(level) +
-                ",\"gold\":" + std::to_string(gold) +
-                ",\"health\":" + std::to_string(hp) +
-                ",\"healthMax\":" + std::to_string(hpMax) +
-                ",\"location\":\"" + JsonEscape(loc) + "\"}";
+                "{\"name\":\"" + JsonEscape(p.name) +
+                "\",\"level\":" + std::to_string(p.level) +
+                ",\"gold\":" + std::to_string(p.gold) +
+                ",\"health\":" + std::to_string(p.health) +
+                ",\"healthMax\":" + std::to_string(p.healthMax) +
+                ",\"location\":\"" + JsonEscape(p.location) + "\"}";
             InteropCall(s_playgroundId, "receivePageData", json);
         });
     }
@@ -3823,54 +3807,9 @@ namespace Magelight {
     // Menu depth diagnostics. In the UI-pass composite the views draw in MagelightOverlay's PostDisplay, so every
     // menu the engine renders after it in its stack (a higher depthPriority, or the same one opened later) draws
     // over the pages and the cursor; something drawn at Present (an ImGui overlay) is not a menu and is not listed.
-    // Each menu's depth and flags are logged once per process, the first time it is seen open, which builds the
-    // table a depth choice needs. Game thread only: the menu sink (VR too), and on flat the UI-mode entry task and
-    // the once-a-second watchdog (LogMenusOverPages).
-    static std::string MenuFlagNames(REX::EnumSet<RE::UI_MENU_FLAGS, std::uint32_t> flags)
-    {
-        using F = RE::UI_MENU_FLAGS;
-        static constexpr std::pair<F, const char*> kNames[] = {
-            { F::kPausesGame, "pauses" },          { F::kAlwaysOpen, "alwaysOpen" },
-            { F::kUsesCursor, "usesCursor" },      { F::kModal, "modal" },
-            { F::kTopmostRenderedMenu, "topmostRendered" }, { F::kCustomRendering, "customRendering" },
-            { F::kRendersOffscreenTargets, "offscreenTargets" }, { F::kApplicationMenu, "application" },
-            { F::kDontHideCursorWhenTopmost, "keepsCursor" }, { F::kAssignCursorToRenderer, "cursorToRenderer" },
-            { F::kSkipRenderDuringFreezeFrameScreenshot, "skipsFreezeCapture" },
-        };
-        std::string names;
-        for (const auto& [flag, name] : kNames) {
-            if (!flags.all(flag)) continue;
-            if (!names.empty()) names += ',';
-            names += name;
-        }
-        return names;
-    }
-
-    static void NoteMenuDepth(const RE::BSFixedString& name, const RE::IMenu* menu)
-    {
-        static std::unordered_set<std::string> seen;
-        if (!menu || !name.c_str() || !seen.insert(name.c_str()).second) return;
-        MgLog::info("Magelight: menu '{}' depth {} flags 0x{:X} [{}]", name.c_str(),
-                        static_cast<int>(menu->depthPriority), menu->menuFlags.underlying(),
-                        MenuFlagNames(menu->menuFlags));
-    }
-
-    // The menu registered under `name`, or nullptr; the map entry read in place (the sink runs inside the engine's
-    // menu dispatch).
-    static const RE::IMenu* MenuNamed(RE::UI* ui, const RE::BSFixedString& name)
-    {
-        const auto it = ui->menuMap.find(name);
-        return it != ui->menuMap.end() ? it->second.menu.get() : nullptr;
-    }
-
-    // The name `menu` is registered under, or nullptr.
-    static const RE::BSFixedString* MenuNameOf(RE::UI* ui, const RE::IMenu* menu)
-    {
-        for (const auto& [name, entry] : ui->menuMap) {
-            if (entry.menu.get() == menu) return &name;
-        }
-        return nullptr;
-    }
+    // Each menu's depth and flags are logged once per process, the first time it is seen open
+    // (Game::NoteMenuOnce), which builds the table a depth choice needs: the menu events (VR too), and on flat the
+    // UI-mode entry task and the once-a-second watchdog (LogMenusOverPages).
 
     // The game's cursor sprite as the log describes it: the Cursor Menu open or not, its depth, whether its movie is
     // hidden (the movie's visible flag with Hook_CursorAdvanceMovie; its root's _alpha and _visible with the fallback
@@ -3935,25 +3874,20 @@ namespace Magelight {
         if (Game::IsVR()) return;
         auto* ui = RE::UI::GetSingleton();
         if (!ui) return;
-        const RE::IMenu* overlay = MenuNamed(ui, MagelightOverlayMenu::MENU_NAME);
         // Ours, drawing nothing over the pages: the focus menu is an empty movie, and the vanilla cursor is kept
         // hidden while UI mode is on (HideVanillaCursor).
-        const RE::IMenu* focus = MenuNamed(ui, MagelightFocusMenu::MENU_NAME);
-        const RE::IMenu* cursor = MenuNamed(ui, RE::CursorMenu::MENU_NAME);
+        const std::string_view overlay = MagelightOverlayMenu::MENU_NAME, focus = MagelightFocusMenu::MENU_NAME,
+                               cursor = Game::MenuName(Game::Menu::kCursor);
         bool past = false;
         bool cursorAfterPages = false;
         std::string over;
-        for (const auto& menu : ui->menuStack) {
-            const RE::IMenu* m = menu.get();
-            if (!m) continue;
-            const RE::BSFixedString* name = MenuNameOf(ui, m);
-            if (name) NoteMenuDepth(*name, m);
-            if (m == overlay) { past = true; continue; }
-            if (m == cursor) cursorAfterPages = past;
-            if (!past || m == focus || m == cursor) continue;
+        for (const auto& m : Game::MenuStack()) {
+            Game::NoteMenuOnce(m.name);
+            if (m.name == overlay) { past = true; continue; }
+            if (m.name == cursor) cursorAfterPages = past;
+            if (!past || m.name == focus || m.name == cursor) continue;
             if (!over.empty()) over += ", ";
-            over += std::string(name && name->c_str() ? name->c_str() : "?") + " (" +
-                    std::to_string(static_cast<int>(m->depthPriority)) + ")";
+            over += m.name + " (" + std::to_string(m.depth) + ")";
         }
         std::string line;
         if (s_engineComposite.load()) {
@@ -4381,7 +4315,7 @@ namespace Magelight {
                 if (!s_lastNotice || now - s_lastNotice >= 30000) {
                     s_lastNotice = now;
                     GameTask::Post([]() {
-                        RE::SendHUDMessage::ShowHUDMessage(
+                        Game::ShowHUDMessage(
                             "Magelight UI: the page was not opened - Windows' memory limit (RAM + page file) is reached");
                     });
                 }
@@ -4567,8 +4501,7 @@ namespace Magelight {
     static void CheckFocusMenuClosed()
     {
         if (!s_focusMenuHideSeen.exchange(false) || !s_focused.load() || !s_focusMenuRegistered) return;
-        auto* ui = RE::UI::GetSingleton();
-        if (!ui || ui->IsMenuOpen(MagelightFocusMenu::MENU_NAME)) return;
+        if (Game::IsMenuOpen(MagelightFocusMenu::MENU_NAME)) return;
         MgLog::info("Magelight: the focus menu was closed by the game - leaving UI mode");
         GameTask::Post([]() { SetUIMode(false); });
     }
@@ -10339,10 +10272,8 @@ float4 ps_straight(VSOut i) : SV_Target {
         if (!s_worldReady.load() && onMain) {
             static int s_wrPolls = 0;
             if ((++s_wrPolls % 30) == 0) {
-                auto* pc = RE::PlayerCharacter::GetSingleton();
-                auto* ui = RE::UI::GetSingleton();
-                if (pc && ui && pc->GetParentCell() && pc->Is3DLoaded() &&
-                    !ui->IsMenuOpen(RE::MainMenu::MENU_NAME) && !ui->IsMenuOpen(RE::LoadingMenu::MENU_NAME)) {
+                if (Game::PlayerInLoadedCell() && !Game::IsMenuOpen(Game::Menu::kMain) &&
+                    !Game::IsMenuOpen(Game::Menu::kLoading)) {
                     MgLog::info("Magelight: world ready (fallback: player in a loaded cell — no kPostLoadGame/kNewGame arrived)");
                     NotifyWorldReady();
                 }
@@ -11644,10 +11575,9 @@ float4 ps_straight(VSOut i) : SV_Target {
             static int s_deadNoticeFrames = 0;
             if (s_deadNoticePending.load() && ++s_deadNoticeFrames >= 60) {
                 s_deadNoticeFrames = 0;
-                auto* ui = RE::UI::GetSingleton();
-                if (ui && ui->IsMenuOpen(RE::HUDMenu::MENU_NAME) && s_deadNoticePending.exchange(false))
+                if (Game::IsMenuOpen(Game::Menu::kHUD) && s_deadNoticePending.exchange(false))
                     GameTask::Post([]() {
-                        RE::SendHUDMessage::ShowHUDMessage("Magelight UI could not draw and is off for this session - see Magelight.log");
+                        Game::ShowHUDMessage("Magelight UI could not draw and is off for this session - see Magelight.log");
                     });
             }
         }
@@ -12244,18 +12174,16 @@ float4 ps_straight(VSOut i) : SV_Target {
 
     static bool MenuInputAboveFocusMenu() { return s_padMenuCount.load() > 0; }
 
-    // Menu sink only: there the menu map may be read in place (MenuNamed).
-    static void NoteMenuForGamepad(const RE::BSFixedString& name, bool opening)
+    // Menu events only: there the menu map may be read in place (Game::FindMenu).
+    static void NoteMenuForGamepad(std::string_view n, bool opening)
     {
-        const std::string_view n(name.c_str() ? name.c_str() : "");
         if (n.empty() || n == MagelightFocusMenu::MENU_NAME || n == MagelightOverlayMenu::MENU_NAME ||
-            n == RE::CursorMenu::MENU_NAME)
+            n == Game::MenuName(Game::Menu::kCursor))
             return;
         bool takesPad = false;
         if (opening) {
-            auto* ui = RE::UI::GetSingleton();
-            const RE::IMenu* m = ui ? MenuNamed(ui, name) : nullptr;
-            takesPad = m && m->UsesMenuContext() && m->depthPriority >= MagelightFocusMenu::kDepth;
+            Game::MenuInfo m;
+            takesPad = Game::FindMenu(n, m) && m.usesMenuContext && m.depth >= MagelightFocusMenu::kDepth;
         }
         std::lock_guard<std::mutex> lk(s_padMenusMutex);
         if (takesPad) s_padMenus.insert(std::string(n));
@@ -12688,48 +12616,37 @@ float4 ps_straight(VSOut i) : SV_Target {
     // Every menu's depth is noted the first time it opens (NoteMenuDepth).
     // The engine sends these from the thread processing UI messages, which is
     // not always the main thread (field logs show job threads on AE).
-    class MenuSink final : public RE::BSTEventSink<RE::MenuOpenCloseEvent> {
-    public:
-        static MenuSink* GetSingleton() { static MenuSink s; return &s; }
-        RE::BSEventNotifyControl ProcessEvent(
-            const RE::MenuOpenCloseEvent* e, RE::BSTEventSource<RE::MenuOpenCloseEvent>*) override
-        {
-            if (e && e->opening) {
-                if (auto* ui = RE::UI::GetSingleton()) NoteMenuDepth(e->menuName, MenuNamed(ui, e->menuName));
-            }
-            if (e) NoteMenuForGamepad(e->menuName, e->opening);
-            if (e && e->menuName == RE::MainMenu::MENU_NAME) s_mainMenuOpen.store(e->opening);
-            if (e && e->menuName == RE::LoadingMenu::MENU_NAME) {
-                if (e->opening) s_loadingOpens.fetch_add(1);
-                s_loadingMenuOpen.store(e->opening);
-            }
-            if (e && !s_focused.load() && e->menuName.c_str() &&
-                GetTickCount64() - s_uiModeExitedMs.load() < 3000) {
-                const std::string_view name(e->menuName.c_str());
-                if (name == RE::CursorMenu::MENU_NAME || name == MagelightFocusMenu::MENU_NAME ||
-                    name == MagelightOverlayMenu::MENU_NAME)
-                    MgLog::info("Magelight: menu '{}' {} after UI mode ended", name, e->opening ? "OPENED" : "CLOSED");
-            }
-            if (e && s_focused.load()) {
-                MgLog::info("Magelight: menu '{}' {} while UI mode is on",
-                    e->menuName.c_str() ? e->menuName.c_str() : "?", e->opening ? "OPENED" : "CLOSED");
-                // A reopened Cursor Menu is a new movie, shown: hide it now, not at the next once-a-second pass. The
-                // sink can run off the main thread, so the hide is posted (and FrameWork repeats it a few frames);
-                // with skipGameCursor the sprite is not drawn meanwhile anyway.
-                // With the AdvanceMovie hook, a new movie may sit at the old one's address: its root is hidden again.
-                if (e->opening && e->menuName.c_str() && CursorHiddenInAdvance() &&
-                    std::string_view(e->menuName.c_str()) == RE::CursorMenu::MENU_NAME)
-                    s_cursorRootStale.store(true);
-                if (e->opening && e->menuName.c_str() && !CursorHiddenInAdvance() &&
-                    std::string_view(e->menuName.c_str()) == RE::CursorMenu::MENU_NAME && !Game::IsVR()) {
-                    GameTask::Scope scope;
-                    s_cursorRehideFrames.store(8);
-                    GameTask::Post([]() { if (s_focused.load()) HideVanillaCursor(true); });
-                }
-            }
-            return RE::BSEventNotifyControl::kContinue;
+    // The menu open/close events (Game::InstallMenuEvents).
+    void GameHost::OnMenuOpenClose(std::string_view name, bool opening)
+    {
+        const std::string_view cursorMenu = Game::MenuName(Game::Menu::kCursor);
+        if (opening) Game::NoteMenuOnce(name);
+        NoteMenuForGamepad(name, opening);
+        if (name == Game::MenuName(Game::Menu::kMain)) s_mainMenuOpen.store(opening);
+        if (name == Game::MenuName(Game::Menu::kLoading)) {
+            if (opening) s_loadingOpens.fetch_add(1);
+            s_loadingMenuOpen.store(opening);
         }
-    };
+        if (!s_focused.load() && GetTickCount64() - s_uiModeExitedMs.load() < 3000) {
+            if (name == cursorMenu || name == MagelightFocusMenu::MENU_NAME || name == MagelightOverlayMenu::MENU_NAME)
+                MgLog::info("Magelight: menu '{}' {} after UI mode ended", name, opening ? "OPENED" : "CLOSED");
+        }
+        if (s_focused.load()) {
+            MgLog::info("Magelight: menu '{}' {} while UI mode is on", name.empty() ? std::string_view("?") : name,
+                opening ? "OPENED" : "CLOSED");
+            // A reopened Cursor Menu is a new movie, shown: hide it now, not at the next once-a-second pass. The
+            // events can come off the main thread, so the hide is posted (and FrameWork repeats it a few frames);
+            // with skipGameCursor the sprite is not drawn meanwhile anyway.
+            // With the AdvanceMovie hook, a new movie may sit at the old one's address: its root is hidden again.
+            if (opening && CursorHiddenInAdvance() && name == cursorMenu)
+                s_cursorRootStale.store(true);
+            if (opening && !CursorHiddenInAdvance() && name == cursorMenu && !Game::IsVR()) {
+                GameTask::Scope scope;
+                s_cursorRehideFrames.store(8);
+                GameTask::Post([]() { if (s_focused.load()) HideVanillaCursor(true); });
+            }
+        }
+    }
 
     // Game thread. If the engine dropped the CursorMenu under us while UI
     // mode is on, put it back (and say so) — without it the MenuCursor
@@ -12968,9 +12885,7 @@ float4 ps_straight(VSOut i) : SV_Target {
             s_registered = true;
             MgLog::info("Magelight: input sink registered (Page Up toggles UI mode)");
         }
-        if (auto* ui = RE::UI::GetSingleton()) {
-            ui->AddEventSink(MenuSink::GetSingleton());
-        }
+        Game::InstallMenuEvents();
     }
 
     void ToggleVisible()

@@ -1319,16 +1319,12 @@ namespace Magelight::Api4 {
         // text field the game owns; closing is always allowed.
         bool EngineBlocksHotkey(ViewId view)
         {
-            if (auto* ui = RE::UI::GetSingleton()) {
-                // The main menu pauses the game and a main-menu page opens over it, but over nothing else: a second
-                // pause is another menu on top of it, or the load.
-                if (ui->GameIsPaused() && !(Magelight::ViewOpensAtMainMenu(view) && ui->numPausesGame <= 1)) return true;
-                if (ui->IsMenuOpen(RE::Console::MENU_NAME)) return true;
-            }
-            if (auto* cm = RE::ControlMap::GetSingleton()) {
-                if (cm->GetRuntimeData().textEntryCount > 0) return true;
-            }
-            return false;
+            namespace Game = Magelight::Game;
+            // The main menu pauses the game and a main-menu page opens over it, but over nothing else: a second
+            // pause is another menu on top of it, or the load.
+            if (Game::GameIsPaused() && !(Magelight::ViewOpensAtMainMenu(view) && Game::PauseCount() <= 1)) return true;
+            if (Game::IsMenuOpen(Game::Menu::kConsole)) return true;
+            return Game::TextEntryCount() > 0;
         }
     }
 

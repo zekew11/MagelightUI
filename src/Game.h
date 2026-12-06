@@ -7,6 +7,9 @@
 
 #include <cstdint>
 #include <functional>
+#include <string>
+#include <string_view>
+#include <vector>
 
 struct ID3D11Device;
 struct ID3D11RenderTargetView;
@@ -42,4 +45,67 @@ namespace Magelight::Game
 
     /// The DXGI adapter index the game created its device on, or UINT32_MAX when unknown.
     std::uint32_t AdapterIndex() noexcept;
+
+    // ── Feedback (area 5; sounds are MagelightSound.cpp, a per-game file) ─────
+
+    /// A notification in the HUD's message area. Game thread.
+    void ShowHUDMessage(const char* text);
+
+    // ── Game state and the menu stack (area 6) ──────────────────────────────
+
+    /// The engine menus the host names. Their engine names come from MenuName.
+    enum class Menu : std::uint8_t { kHUD, kMain, kLoading, kConsole, kCursor };
+    const char* MenuName(Menu menu) noexcept;
+
+    bool IsMenuOpen(Menu menu);
+    bool IsMenuOpen(std::string_view name);
+
+    /// Some open menu pauses the game; PauseCount is how many do (0 when the UI is not there yet).
+    bool GameIsPaused();
+    std::uint32_t PauseCount();
+
+    /// How many text-entry requests are up (the console's, a game field's, a mod's): the game's own input is typing.
+    std::uint32_t TextEntryCount();
+
+    /// The player exists in a loaded cell with its 3D loaded: the world-ready fallback.
+    bool PlayerInLoadedCell();
+
+    /// The demo playground's page data. Game thread. False when there is no player yet.
+    struct PlayerSummary
+    {
+        std::string name, location;
+        int         level = 0, gold = 0, health = 0, healthMax = 0;
+    };
+    bool ReadPlayerSummary(PlayerSummary& out);
+
+    /// A registered menu's depth and whether it takes menu-context input, read in place: call it only where the
+    /// engine's menu map may be read (the menu events, the main thread outside the UI message processing).
+    struct MenuInfo
+    {
+        int  depth = 0;
+        bool usesMenuContext = false;
+    };
+    bool FindMenu(std::string_view name, MenuInfo& out);
+
+    /// The open menus, bottom first, by registered name ("?" for one that has none), with their depths. Main thread.
+    struct StackedMenu
+    {
+        std::string name;
+        int         depth = 0;
+    };
+    std::vector<StackedMenu> MenuStack();
+
+    /// Logs a menu's depth and flags the first time it is seen (once per process), for depth choices. Main thread
+    /// or the menu events.
+    void NoteMenuOnce(std::string_view name);
+
+    /// Starts the menu open/close events (GameHost::OnMenuOpenClose). Main thread, once the UI exists.
+    void InstallMenuEvents();
+}
+
+// What the engine tells the host: defined in the host (Magelight.cpp), called by the game's implementation.
+namespace Magelight::GameHost
+{
+    /// A menu opened or closed. On the thread processing UI messages, not always the main thread.
+    void OnMenuOpenClose(std::string_view name, bool opening);
 }
