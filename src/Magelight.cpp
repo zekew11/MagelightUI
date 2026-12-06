@@ -10152,6 +10152,18 @@ float4 ps_straight(VSOut i) : SV_Target {
         backup.Capture(s_context);
         ID3D11RenderTargetView* target = backup.rtvs[0];
         float tw = 0, th = 0;
+        bool sceneTarget = false;   // a float scene target bound for a frame (Fallout 4, as the Pip-Boy opens: 0.6)
+        if (!target && s_engineComposite.load()) {
+            // Engine mode with nothing bound at the engine's end of frame: the target the game's UI drew into.
+            target = EngineFramebufferRtv(tw, th);
+            static bool s_saidFallback = false;
+            if (target && !s_saidFallback) {
+                s_saidFallback = true;
+                MgLog::info("Magelight: engine mode - nothing bound at the end of frame; drawing into the game's "
+                                "framebuffer target ({}x{})", tw, th);
+            }
+            tw = th = 0;   // measured below, as for a bound target
+        }
         if (target) {
             ID3D11Resource* res = nullptr;
             target->GetResource(&res);
@@ -10161,6 +10173,7 @@ float4 ps_straight(VSOut i) : SV_Target {
                 tex->GetDesc(&td);
                 tw = static_cast<float>(td.Width);
                 th = static_cast<float>(td.Height);
+                sceneTarget = td.Format == DXGI_FORMAT_R11G11B10_FLOAT;   // never a UI or presentable format
                 tex->Release();
                 // Which target the UI pass draws into is the whole question on an unfamiliar setup: log each change.
                 static void* s_lastTarget = nullptr;
@@ -10175,7 +10188,9 @@ float4 ps_straight(VSOut i) : SV_Target {
             if (res) res->Release();
         }
         static int s_noTargetFrames = 0;   // consecutive passes with nothing to draw on
-        if (target && tw > 0 && th > 0 && backW > 0 && backH > 0) {
+        if (sceneTarget) {
+            // Drawn there, the page would be lit and tone-mapped as the scene: this frame shows none.
+        } else if (target && tw > 0 && th > 0 && backW > 0 && backH > 0) {
             s_noTargetFrames = 0;
             StateBackup::Neutralize(s_context);
             const float sx = tw / backW, sy = th / backH;

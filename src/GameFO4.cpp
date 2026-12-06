@@ -28,6 +28,8 @@
 #include <d3d11.h>
 #include <dxgi.h>
 
+#include <MinHook.h>
+
 namespace Magelight::Game
 {
     namespace
@@ -40,10 +42,10 @@ namespace Magelight::Game
             static std::atomic<bool> s_said[static_cast<int>(Later::kCount)]{};
             if (s_said[static_cast<int>(area)].exchange(true)) return;
             static constexpr const char* kWhat[] = {
-                "the engine's framebuffer target (the UI-pass composite): Phase 8",
+                "(unused: the framebuffer target came in Phase 8)",
                 "(unused: HUD messages came in Phase 7)",
                 "Magelight's own engine menus: Phase 3",
-                "the engine's end-of-frame hook: Phase 8",
+                "(unused: the end-of-frame hook came in Phase 8)",
                 "(unused)",
                 "the game's cursor: Phase 3",
                 "input (the sinks, the keyboard mute, the pad): Phase 4 / 5",
@@ -61,6 +63,9 @@ namespace Magelight::Game
 
         constexpr std::size_t kRdDevice = 0x48;              // RendererData::device (ID3D11Device*), 0.1
         constexpr std::size_t kRdWindow0SwapChain = 0x58 + 0x18;   // renderWindow[0].swapChain, 0.2
+        // renderWindow[0].swapChainRenderTarget.rtView (RendererWindow +0x20, RenderTarget +0x10; CommonLibF4's layout,
+        // whose +0x48 / +0x58+0x18 Phase 2 confirmed): the back buffer's view, the target the UI pass draws into (0.6).
+        constexpr std::size_t kRdWindow0BackRtv = 0x58 + 0x20 + 0x10;
         constexpr std::size_t kUiMenuStack = 0x190;          // UI::menuStack, BSTArray<Ptr<IMenu>>: data +0, size +0x10, 0.2
         constexpr std::uint32_t kMaxMenus = 32;              // more than this is a wrong read, not a menu stack
 
@@ -539,8 +544,15 @@ namespace Magelight::Game
         return static_cast<ID3D11Device*>(CheckedInterface(dev, __uuidof(ID3D11Device)));
     }
 
-    // The engine's framebuffer target is for the UI-pass and engine composites (Phase 8); drawing at Present needs none.
-    ID3D11RenderTargetView* FramebufferRtv() noexcept { return nullptr; }
+    // The target the game's UI draws into: on Fallout 4 the back buffer's own view, which the engine keeps with the
+    // window (0.6: PostDisplay runs with it bound). The engine's pointer, checked as a live render target view.
+    ID3D11RenderTargetView* FramebufferRtv() noexcept
+    {
+        std::uintptr_t rtv = 0;
+        const std::uintptr_t rd = Singleton(RendererDataSlot());
+        if (!rd || !ReadPtr(rd + kRdWindow0BackRtv, rtv)) return nullptr;
+        return static_cast<ID3D11RenderTargetView*>(CheckedInterface(rtv, __uuidof(ID3D11RenderTargetView)));
+    }
 
     std::uint32_t AdapterIndex() noexcept { return UINT32_MAX; }
 
@@ -1274,11 +1286,52 @@ namespace Magelight::Game
     bool SetFocusMenuPause(bool pause) { return FlipFocusFlag(kFlagPausesGame, kUiPauseCount, pause); }
 
     // ── The engine's end of frame (Phase 8) ──────────────────────────────────
+    //
+    // BSGraphics::Renderer::Present(Renderer*) (AE id 2276834, found by our disassembly): it skips the frame when the
+    // Renderer's first byte (skipNextPresent) is set, else calls renderWindow's swapchain Present with RendererData's
+    // presentInterval, again while it answers DXGI_ERROR_WAS_STILL_DRAWING. Every frame the engine shows passes it (five
+    // callers: the main loop's and the loading screens' among them), after the UI pass and before any Present hook, so
+    // the host's engine-mode composite runs at its entry, ahead of the original. A MinHook detour on its entry, made
+    // only when the prologue is the one disassembled: another mod's detour there turns engine mode off with a log line.
+
+    namespace
+    {
+        constexpr std::uint64_t kRendererPresentId = 2276834;
+        using RendererPresent_t = void (*)(void* renderer);
+        RendererPresent_t s_rendererPresentNext = nullptr;
+
+        void Hook_RendererPresent(void* renderer)
+        {
+            GameHost::OnEngineFrameEnd();
+            s_rendererPresentNext(renderer);
+        }
+    }
 
     bool InstallEngineEndHook()
     {
-        NotYet(Later::kEngineEnd);
-        return false;
+        static bool s_installed = false;
+        if (s_installed) return true;
+        // push rbx; sub rsp, 20h; mov rbx, rcx; mov ecx, 1
+        const std::uintptr_t fn = ResolveCode("BSGraphics::Renderer::Present", kRendererPresentId,
+            { 0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xD9, 0xB9, 0x01, 0x00, 0x00, 0x00 });
+        if (!fn) return false;
+        const MH_STATUS init = MH_Initialize();
+        if (init != MH_OK && init != MH_ERROR_ALREADY_INITIALIZED) {
+            MgLog::error("Magelight: Fallout 4 seam: MinHook did not start ({}) - no engine end-of-frame hook", static_cast<int>(init));
+            return false;
+        }
+        void* target = reinterpret_cast<void*>(fn);
+        MH_STATUS st = MH_CreateHook(target, reinterpret_cast<void*>(&Hook_RendererPresent),
+                                     reinterpret_cast<void**>(&s_rendererPresentNext));
+        if (st == MH_OK) st = MH_EnableHook(target);
+        if (st != MH_OK) {
+            MgLog::error("Magelight: Fallout 4 seam: BSGraphics::Renderer::Present could not be hooked ({})", static_cast<int>(st));
+            return false;
+        }
+        s_installed = true;
+        MgLog::info("Magelight: Fallout 4 seam: the engine's end of frame is BSGraphics::Renderer::Present (+{:#x})",
+                    fn - REL::Module::get().base());
+        return true;
     }
 
     // ── Controls and text entry (Phase 3: one input-enable layer, 0.5; the text-entry count, 0.8) ────────────
