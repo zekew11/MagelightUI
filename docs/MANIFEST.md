@@ -113,7 +113,7 @@ view never stops the other views or other mods.
 Each mod's views run in an Ultralight Session named after the mod, so `localStorage`,
 IndexedDB and cookies never collide between mods. The jar lives under
 `My Games\Skyrim Special Edition\SKSE\Magelight-cache\<modId>\` (`Skyrim VR` on VR,
-`Skyrim Special Edition GOG` on GOG). Views created through the
+`Skyrim Special Edition GOG` on GOG; `My Games\Fallout4\F4SE\Magelight-cache\<modId>\` on Fallout 4). Views created through the
 v1-v3 API stay in the shared `default` session (SeverActions relies on that today).
 
 The jar belongs to the install, not the save: every save, character and mod-manager profile

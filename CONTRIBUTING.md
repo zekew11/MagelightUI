@@ -15,7 +15,9 @@ and check rendering changes in the desktop harness before asking for a game test
    layout at `C:\b\mgl\stage`. Add `-Examples` to stage the example mods too. It refuses
    any Ultralight SDK but the pinned build of record, and compiles `Magelight.pex` with the
    game's Papyrus compiler, found through Steam's library folders or the
-   `MAGELIGHT_SKYRIM_DIR` environment variable (the Skyrim Special Edition game folder).
+   `MAGELIGHT_SKYRIM_DIR` environment variable (the Skyrim Special Edition game folder). On the `fo4-port`
+   branch it is Fallout 4's compiler (the Creation Kit's), found through the game's registry key, Steam or
+   `MAGELIGHT_FO4_DIR`; the examples' scripts also need F4SE's script sources (`MAGELIGHT_F4SE_SCRIPTS`).
 3. `tools/check_stage.ps1` lints the stage (namespaced runtime names patched everywhere,
    required files, version coherence). It runs in CI on every PR.
 
@@ -46,7 +48,7 @@ the example against them). Scaffold a throwaway mod against your clone with
   folder.
 - **In game:** deploy the stage to a test install (game closed) and check `Magelight.log`
   in `Documents\My Games\Skyrim Special Edition\SKSE\` (`Skyrim VR` on VR,
-  `Skyrim Special Edition GOG` on GOG). There is no automated test suite yet — say in the
+  `Skyrim Special Edition GOG` on GOG; `Documents\My Games\Fallout4\F4SE\` on Fallout 4). There is no automated test suite yet — say in the
   PR what you ran.
 
 ## The rules that get PRs rejected
