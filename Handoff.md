@@ -14,9 +14,27 @@ spike found). The project rules are in `CLAUDE.md`.
 | 4 keyboard, text and IME | done 2026-12-06 (the Japanese IME not run: user skipped it) |
 | 5 gamepad | **deferred**: the user has no controller; spike 0.3 never ran one, and the pad stage sees every pad event, so it waits for a real XInput pad rather than being ported blind |
 | 6 main-menu and loading-screen pages | done 2026-12-06 |
-| **7 Papyrus, manifest, sounds and messages** | **next (planned for 2026-12-07)** |
+| **7 Papyrus, manifest, sounds and messages** | **built and deployed 2026-12-06 (`81e6d8d`); the in-game run is next** |
 
-### Starting Phase 7
+### Phase 7 (built 2026-12-06, not yet run in game)
+
+Commit `81e6d8d`. Decided with the user: `open` / `close` play `UISelectOn` / `UISelectOff`; sounds by EditorID only
+(`Plugin.esp|0xFormID` warns once, not played); D7 researched (below), still to decide.
+- `MagelightPapyrusFO4.cpp`: the 28 natives, bound with `BindNativeMethod`; every event delivery goes through
+  `DeliverToScripts`, which drops it with one log line until D7. `Magelight.psc` is flagged `Native` and compiles;
+  build, `check_stage.ps1` and `package.ps1` require `Magelight.pex` again.
+- Sounds: `Game::PlayMenuSound` (AE 2249707) by EditorID; `src/MagelightSoundTableFO4.inc` (639 vanilla UI*/ITM*
+  names, `spikes/fo4/tools/esm_sndr.py --inc`). HUD: `Game::ShowHUDMessage` (AE 2222440), throttled; only the host's
+  low-memory and render-dead notices call it, so the example does not exercise it.
+- `examples/Magelight.ScriptDemo` (manifest + page + `MagelightScriptDemo.psc`): `build.ps1 -Examples` compiles
+  example scripts into `stage\Scripts`; `package.ps1` moves them into the examples zip (checked).
+- **D7 research** (`docs/FO4_RESEARCH.md` D7): F4SE external events (`RegisterForExternalEvent`, kept in F4SE's cosave;
+  `GetExternalEventRegistrations` + `DispatchMethodCall`) are what F4SE_HTTP, Big Iron and CommonLibF4's own helper
+  use. Recommended; needs a spike for `DispatchMethodCall`'s slot and argument form on AE, and the VM pointer kept
+  from the register callback (`GameVM` is absent on AE). The callback's parameters are still to choose.
+- Gate page: its text is the same for both games; nothing changed.
+
+The plan as it was:
 
 The plan (`PortingPlan.md`): rewrite `papyrus/Magelight.psc` for Fallout 4 (same functions where possible) and
 port the natives (`MagelightPapyrusFO4.cpp` is a stub); event delivery waits for D7. Port the sounds
@@ -285,13 +303,14 @@ Carried from Phase 2 (still open unless marked):
 
 ## Deployed right now
 
-The build of commit `36fd3e9` (built with `build.ps1 -Examples`; later commits are docs only) is in the MO2 mod
-"Magelight FO4 Spikes": `F4SE\`, `Interface\` and `Magelight\` (the example manifest mods), with the repo's Badge
-manifest. `F4SE\Plugins\Magelight\Magelight.json` in that mod is `{ "demoViews": true }` (the runtime-dir fallback,
+The build of commit `81e6d8d` (built with `build.ps1 -Examples`) is in the MO2 mod "Magelight FO4 Spikes": `F4SE\`,
+`Interface\`, `Magelight\` (the example manifest mods) and `Scripts\` (`Magelight.pex`, `MagelightScriptDemo.pex`).
+**For the Phase 7 run the deployed Badge manifest is edited**: the F7 panel has `hotkeyPause` and `freezeWorld` true
+(the Phase 3 re-check). Put the repo's copy back after the run. `F4SE\Plugins\Magelight\Magelight.json` in that mod is `{ "demoViews": true }` (the runtime-dir fallback,
 used because there is no `My Games\Fallout4\F4SE\Magelight.json`; keep test settings in the mod, not the Documents
 folder, and put them back after a run). Test-only manifest edits go on the deployed copy, never the repo's.
 
-Deploy (game closed, `Get-Process Fallout4`): robocopy `C:\b\mgl\stage\F4SE`, `\Interface` and `\Magelight` into
+Deploy (game closed, `Get-Process Fallout4`): robocopy `C:\b\mgl\stage\F4SE`, `\Interface`, `\Magelight` and `\Scripts` into
 the mod's folders of the same names (`/E`; exit codes 1-3 are success), keeping the mod's `Magelight.json`; then
 compare `Magelight.dll`'s hash with the stage's. The demo hotkeys: Page Up the app (UI mode), F6 the example badge,
 F7 the example panel (a text box), Home the example drawer (it takes Home from AAF, whose default key it is), F11
