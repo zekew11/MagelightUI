@@ -5,7 +5,7 @@ spike found). The project rules are in `CLAUDE.md`.
 
 ## Where we are
 
-**Phase 0 (research spikes): 0.1 to 0.4 are done. Next is 0.5, controls.**
+**Phase 0 (research spikes): 0.1 to 0.5 are done. Next is 0.6, the composite hook.**
 
 | Spike | Status | Result in one line |
 |---|---|---|
@@ -13,8 +13,9 @@ spike found). The project rules are in `CLAUDE.md`.
 | 0.2 threads | done | main thread presents in game and in menus; one loading thread presents loading screens |
 | 0.3 / 0.3b input | done | mute = skip `BSPCKeyboardDevice::Poll` + keep `WM_CHAR` from the game; `MenuControls` is the first receiver |
 | 0.4 menus and cursor | done | own menu on the game's IMenu + copied vtables; generated AS3 SWF; CursorMenu hides with `menuCanBeVisible`; UI messages run on job threads |
-| 0.5 controls | **next** | input-enable layers (alandtse `BSInputEnableManager` ids are OG only: find AE ones) |
-| 0.6 composite hook, 0.7 Papyrus, 0.8 sounds/HUD/text entry | not started | 0.7's event delivery is deferred by D7 |
+| 0.5 controls | done | one input-enable layer, gameplay 0xFE7 off; layers AND together; `tfc` forces past them; a load resets them |
+| 0.6 composite hook | **next** | find the UI render pass / end-of-frame call (Ghidra project, if its analysis finished) |
+| 0.7 Papyrus, 0.8 sounds/HUD/text entry | not started | 0.7's event delivery is deferred by D7 |
 
 ## Decisions in force
 
@@ -71,8 +72,7 @@ spike found). The project rules are in `CLAUDE.md`.
 
 ## Deployed right now
 
-`MgSpike04.dll` and `Interface\MagelightFocus.swf` (0.4) are in the spikes mod. F7 opens a menu, F8 and F11 change
-its flags and the cursor hide; replace them with the 0.5 spike before the next run.
+`MgSpike05.dll` (0.5) is in the spikes mod: F7 / F8 / F11 change input-enable layers. Replace it with the 0.6 spike.
 
 ## More tools
 

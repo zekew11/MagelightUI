@@ -448,7 +448,52 @@ applied: pressed only with the menu closed); the console at the end. No faults.
 
 ## 0.5 Controls
 
-_Not started._
+Spike `spikes/fo4/0.5-controls` (MgSpike05), run 2026-12-05 on AE 1.11.240, no faults. Fallout 4 has no
+`ToggleControls` with a shared saved copy (Skyrim, invariant 6): each client takes a **layer** from
+`BSInputEnableManager` and turns user events off on it; an event is on only while every layer has it on.
+
+**AE addresses** (powerof3/CommonLibF4, MIT, as hints; prologues checked at load, the calls worked in game):
+
+| What | AE id | Notes |
+|---|---|---|
+| `BSInputEnableManager` singleton | 4796297 | alandtse's layout reads correctly on AE (0x180 bytes) |
+| `AllocateNewLayer(mgr, BSTSmartPointer<BSInputEnableLayer>&, const char* debugName)` | 2268244 | returns true; the layer object's refCount comes back 2 |
+| `EnableUserEvent(mgr, layerID, USER_EVENT_FLAG, bool enable, SENDER_ID)` | 2268263 | writes the layer's user word |
+| `EnableOtherEvent(mgr, layerID, OTHER_EVENT_FLAG, bool enable, SENDER_ID)` | 2268265 | writes the layer's other word |
+| `BSInputEnableLayer::DecRef` (the release) | none yet | alandtse's 659989 is OG; not needed by the spike |
+
+Manager fields read as alandtse names them: combined (cached) user `+0x118` / other `+0x11C`, forced user `+0x120` /
+other `+0x124`, layers `+0x130` (8 bytes each: user, other), layer objects `+0x148`, debug names `+0x160`,
+`isCurrentlyInSaveLoad` `+0x178`. The manager holds a **pool of 100 layers** made at startup; a free one is all-on
+with refCount 1 (the manager's own reference) and no name, and `AllocateNewLayer` hands out the lowest free id
+(ours got 0, the second 1). With no other mods, the game held no layer in play; at the main menu it briefly took one,
+`'Camera Zoom Disable Pipboy'` (MainFour 0x100 off).
+
+**Results (the user's report and the log):**
+- **Set 1, gameplay = user events 0xFE7** (all but Menu 0x8 and Console 0x10): movement, look, jump, attack and Tab
+  (Pip-Boy) all stopped; Escape (Pause Menu) and `~` still worked. Turning it back on gave everything back.
+- **Set 2, all user events:** Escape stopped too. **`~` still opened the console**: the Console flag does not gate the
+  console key. Set 3 (all other events off as well) behaved like set 2.
+- **Layers combine as an AND:** with a second layer holding Movement + Jumping, ours on and off left the player unable
+  to walk until the second layer let go; then walking came back. Each layer gives back only what it took.
+- **The free camera overrides layers.** `tfc` sets the **forced** user flags to 0x3 (Movement + Looking), and the
+  camera flew with our layer holding everything off; `tfc` again cleared the force (0) and walking came back.
+- **A save load resets every layer.** With our layer holding gameplay off, loading a save (inSaveLoad 1) set every
+  layer's words to all-on and cleared the debug names, but kept the references: our layer object and id stayed
+  valid (refCount 2), its block gone. The player could walk after the load.
+- Every call ran on the main thread (the window procedure); combined flags updated within one 100 ms sample.
+
+**For Phase 3 (the FO4 counterpart of invariant 6):**
+- Take one layer at startup and keep it for the session (no release id is needed); turn off gameplay (0xFE7) while a
+  page holds the mouse; Menu (0x8) too, to keep Escape from opening the Pause Menu (0.4), unless the keyboard mute
+  already does; the console key needs the keyboard mute (0.3b), since no user event gates it.
+- Turn back on exactly what was turned off. Other mods' layers are untouched by construction: there is no shared
+  saved copy to restore, so Skyrim's `s_suspendedControls` / storeState logic and `WatchFreeCameraCopy` have no
+  counterpart here.
+- The free camera's force wins over every layer: while a page is up, either leave it (as Skyrim's free camera) or
+  hold the forced words too; decide in Phase 3.
+- After a load the layer is all-on again: `ForceExitUIMode` on every load boundary already matches this, and the host
+  must re-apply its block if UI mode survives a load (it must not).
 
 ## 0.6 Composite hook
 
