@@ -14,9 +14,25 @@ spike found). The project rules are in `CLAUDE.md`.
 | 4 keyboard, text and IME | done 2026-12-06 (the Japanese IME not run: user skipped it) |
 | 5 gamepad | **deferred**: the user has no controller; spike 0.3 never ran one, and the pad stage sees every pad event, so it waits for a real XInput pad rather than being ported blind |
 | 6 main-menu and loading-screen pages | done 2026-12-06 |
-| **7 Papyrus, manifest, sounds and messages** | **built and deployed 2026-12-06 (`81e6d8d`); the in-game run is next** |
+| 7 Papyrus, manifest, sounds and messages | done 2026-12-06 (events wait for D7) |
+| **D7 events to Papyrus, then 8 composite modes and compatibility** | **next: the user decides D7 (research below)** |
 
-### Phase 7 (built 2026-12-06, not yet run in game)
+### Phase 7 (done 2026-12-06)
+
+**Run in game (2026-12-06, 10:36):** the exit passed. `cgf "MagelightScriptDemo.Run"` adopted the manifest mod, created
+view 7, and the page got the Call (count 1, then 2) with the OK sound; `Sound` played `open` (UISelectOn), `close`
+(UISelectOff), `cancel`, `UIMenuPopUpGeneric`; an unknown name warned once and stayed silent; `Hide` and `Info` worked.
+The script's `"ok"` arrived as `"OK"` (the string pool's case folding, 0.7). Phase 3 re-check with tasks on the main
+thread: F7 (deployed Badge manifest edited to pause + freeze, put back after) paused, froze, kept controls off and
+closed on Escape without the Pause Menu, three times; the freeze count went back to 0 each time.
+
+**A heap corruption at the main menu, once (open).** The first launch of this build (10:29) ended in `0xC0000374`
+(heap corruption) on a game worker thread, before kGameDataReady, 5 s after the natives were bound: the game's
+`MemoryManager::Deallocate` (2267874) freeing an array's old buffer (2189130 +0x73) under a recursive release
+(2193090) found the block damaged. Magelight was not on the stack. The next two launches of the same build were
+clean. The native binding is the only new thing that ran by then (each `NativeFunction` and its parameter table are
+allocated on Magelight's CRT heap, which is the process heap), so it stays a suspect. If it comes back: Windows'
+page heap (Debugging Tools for Windows, not installed) to catch the write.
 
 Commit `81e6d8d`. Decided with the user: `open` / `close` play `UISelectOn` / `UISelectOff`; sounds by EditorID only
 (`Plugin.esp|0xFormID` warns once, not played); D7 researched (below), still to decide.
@@ -305,8 +321,7 @@ Carried from Phase 2 (still open unless marked):
 
 The build of commit `81e6d8d` (built with `build.ps1 -Examples`) is in the MO2 mod "Magelight FO4 Spikes": `F4SE\`,
 `Interface\`, `Magelight\` (the example manifest mods) and `Scripts\` (`Magelight.pex`, `MagelightScriptDemo.pex`).
-**For the Phase 7 run the deployed Badge manifest is edited**: the F7 panel has `hotkeyPause` and `freezeWorld` true
-(the Phase 3 re-check). Put the repo's copy back after the run. `F4SE\Plugins\Magelight\Magelight.json` in that mod is `{ "demoViews": true }` (the runtime-dir fallback,
+The deployed Badge manifest is the repo's again. `F4SE\Plugins\Magelight\Magelight.json` in that mod is `{ "demoViews": true }` (the runtime-dir fallback,
 used because there is no `My Games\Fallout4\F4SE\Magelight.json`; keep test settings in the mod, not the Documents
 folder, and put them back after a run). Test-only manifest edits go on the deployed copy, never the repo's.
 
