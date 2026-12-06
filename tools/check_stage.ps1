@@ -69,9 +69,9 @@ foreach ($d in $dlls) {
 }
 
 # 3. required files
-#    Fallout 4 port: the focus menu's movie (ActionScript 3, Phase 3) and Magelight.pex (Phase 7) are not built yet;
-#    each joins the list again with its phase (docs/FO4_SEAM.md).
-$required = @($hostDll, (Join-Path $plug "resources\icudt67l.dat"), (Join-Path $plug "resources\cacert.pem"),
+#    Fallout 4 port: Magelight.pex (Phase 7) is not built yet; it joins the list again with its phase
+#    (docs/FO4_SEAM.md). The menus' movie is the ActionScript 3 one (interface/fo4).
+$required = @($hostDll, (Join-Path $Stage "Interface\magelightfocus.swf"), (Join-Path $plug "resources\icudt67l.dat"), (Join-Path $plug "resources\cacert.pem"),
               (Join-Path $plug "license\EULA.txt"), (Join-Path $plug "license\NOTICES.txt"),
               (Join-Path $plug "license\LICENSE.txt"),
               (Join-Path $plug "license\THIRD_PARTY_LICENSES.txt"), (Join-Path $plug "license\Ultralight-NOTICES.md"),

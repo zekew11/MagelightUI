@@ -11,12 +11,18 @@
 
 #include "Game.h"
 
+#include <algorithm>
 #include <atomic>
 #include <climits>
 #include <cstdio>
 #include <cstring>
 #include <initializer_list>
+#include <mutex>
+#include <string>
 #include <utility>
+#include <vector>
+
+#include <malloc.h>
 
 #include <d3d11.h>
 #include <dxgi.h>
@@ -550,21 +556,425 @@ namespace Magelight::Game
     }
 
     // ── Magelight's own engine menus (Phase 3: the game's IMenu with copied vtables, an AS3 movie; 0.4) ──────
+    //
+    // CommonLibF4's IMenu cannot be derived from on AE (its inline virtuals call Old-Gen ids), so a menu is 0x80 bytes
+    // of our own: the game's IMenu constructor runs on them, then the object gets copies of the game's two IMenu
+    // vtables (with their RTTI locators, so it reports as IMenu) in which a few slots are ours (docs/FO4_RESEARCH.md
+    // 0.4 and 0.6). Every open builds a new menu and every close destroys it; the engine runs both, and the messages,
+    // on its UI job threads (0.4), so nothing here assumes the main thread.
 
-    bool RegisterMenu(OwnMenu)
+    namespace
     {
-        NotYet(Later::kMenus);
-        return false;
+        // ── Addresses (AE 1.11.240; each found or checked in 0.4 / 0.6, prologues and slots checked at first use) ──
+        constexpr std::uint64_t kRegisterMenuId = 2284766;        // UI::RegisterMenu(UI*, const char*, create, staticUpdate)
+        constexpr std::uint64_t kAddMessageId = 2284929;          // UIMessageQueue::AddMessage(queue, const BSFixedString&, type)
+        constexpr std::uint64_t kUiMessageQueueId = 4796377;      // UIMessageQueue*
+        constexpr std::uint64_t kScaleformManagerId = 4796889;    // BSScaleformManager*
+        constexpr std::uint64_t kLoadMovieId = 2287422;           // LoadMovie(mgr, menu, Ptr<Movie>&, name, objPath, scaleMode, alpha, bool)
+        constexpr std::uint64_t kIMenuCtorId = 2287369;
+        constexpr std::uint64_t kIMenuDtorId = 2287370;           // non-deleting
+        constexpr std::uint64_t kIMenuDeletingDtorId = 2287397;   // primary slot 0 (checked, then replaced)
+        constexpr std::uint64_t kIMenuInputDtorThunkId = 2287396; // input subobject slot 0 (checked, then replaced)
+        constexpr std::uint64_t kIMenuProcessMessageId = 2287371; // slot 3
+        constexpr std::uint64_t kIMenuAdvanceMovieId = 2287372;   // slot 4
+        constexpr std::uint64_t kVtIMenuId = 1345832;             // 19 slots
+        constexpr std::uint64_t kVtIMenuInputId = 986550;         // 9 slots (BSInputEventUser)
+        constexpr std::uint64_t kFixedStringCtorId = 2268666;     // BSFixedString(const char*)
+        constexpr std::uint64_t kFixedStringDtorId = 2268670;     // ~BSFixedString
+
+        constexpr int kPrimarySlots = 19, kInputSlots = 9;
+        constexpr int kSlotDtor = 0, kSlotProcessMessage = 3, kSlotPostDisplay = 6;
+
+        // IMenu (0x70, alandtse's layout, read in 0.4): input subobject +0x10, uiMovie +0x40, menuName +0x50,
+        // menuFlags +0x58, menuCanBeVisible +0x61, depth (a byte) +0x64, inputContext +0x68. Ours adds which menu at +0x70.
+        constexpr std::size_t kMenuAlloc = 0x80;
+        constexpr std::size_t kMenuInputSub = 0x10, kMenuMovie = 0x40, kMenuFlags = 0x58, kMenuDepth = 0x64,
+                              kMenuInputContext = 0x68, kMenuKind = 0x70;
+        // UIMessage: type +0x10. BSUIMessageData (a user event): the event's name, a BSFixedString, at +0x20.
+        constexpr std::size_t kMsgType = 0x10, kMsgUserEventName = 0x20;
+        constexpr std::uint32_t kMsgShow = 1, kMsgHide = 3, kMsgUserEvent = 6;
+        constexpr std::uint32_t kResultHandled = 0, kResultPassOn = 2;
+
+        // UI_MENU_FLAGS as 0.4 / 0.6 checked them. Never bit 14 (alandtse's kDontHideCursorWhenTopmost): on Fallout 4
+        // it gives no Cursor Menu, and the mouse turns the camera (0.4).
+        constexpr std::uint32_t kFlagPausesGame = 1u << 0, kFlagUsesCursor = 1u << 2, kFlagUsesMenuContext = 1u << 3,
+                                kFlagFreezeFrameBackground = 1u << 5, kFlagAllowSaving = 1u << 11,
+                                kFlagCustomRendering = 1u << 15, kFlagAssignCursorToRenderer = 1u << 16,
+                                kFlagSkipFreezeCapture = 1u << 25;
+        // Depths on Fallout 4's scale (0.4: HUD 5? Pip-Boy 8, Pause Menu 11, console 19, Cursor Menu 20). The focus
+        // menu at 18 (kDebug) as 0.4 ran it, the carrier just under it as 0.6 ran it. Game.h's kFocusMenuDepth is
+        // Skyrim's scale; the host reads it only through FindMenu, which is not real here yet.
+        constexpr std::uint8_t kFo4FocusDepth = 18, kFo4OverlayDepth = 17;
+        constexpr std::uint32_t kInputContextBasicMenuNav = 1;   // 0.4: Tab did nothing over it
+
+        using Create_t = void* (*)(const void* message);
+        using RegisterMenu_t = void (*)(void* ui, const char* name, Create_t create, void (*staticUpdate)());
+        using AddMessage_t = void (*)(void* queue, const void* name, std::uint32_t type);
+        using LoadMovie_t = bool (*)(void* mgr, void* menu, void* movieField, const char* name, const char* objPath,
+                                     std::uint32_t scaleMode, float alpha, bool unknown);
+        using Ctor_t = void* (*)(void*);
+        using Dtor_t = void (*)(void*);
+        using FixedCtor_t = void* (*)(void*, const char*);
+        using ProcessMessage_t = std::uint32_t (*)(void*, void*);
+
+        struct MenuApi
+        {
+            bool ok = false;
+            std::uintptr_t queueSlot = 0, scaleformSlot = 0;
+            RegisterMenu_t registerMenu = nullptr;
+            AddMessage_t addMessage = nullptr;
+            LoadMovie_t loadMovie = nullptr;
+            Ctor_t ctor = nullptr;
+            Dtor_t dtor = nullptr;
+            FixedCtor_t fixedCtor = nullptr;
+            Dtor_t fixedDtor = nullptr;
+            ProcessMessage_t processMessage = nullptr;
+            // Our vtables: [0] the game's RTTI locator, then the slots. One pair per menu kind.
+            void* vt[2][1 + kPrimarySlots]{};
+            void* vtInput[2][1 + kInputSlots]{};
+        };
+
+        MenuApi& MenuApiRaw() noexcept
+        {
+            static MenuApi s_api;
+            return s_api;
+        }
+
+        bool SlotIs(const char* what, std::uintptr_t vtable, int slot, std::uintptr_t expected) noexcept
+        {
+            if (!vtable || !expected) return false;
+            std::uintptr_t got = 0;
+            if (ReadPtr(vtable + slot * sizeof(void*), got) && got == expected) return true;
+            try {
+                MgLog::error("Magelight: Fallout 4 seam: {} slot {} is not the expected function - off", what, slot);
+            } catch (...) {}
+            return false;
+        }
+
+        bool CopyVtable(std::uintptr_t source, int slots, void** out) noexcept
+        {
+            __try {
+                const auto vt = reinterpret_cast<void* const*>(source);
+                for (int i = -1; i < slots; ++i) out[i + 1] = vt[i];
+                return true;
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                return false;
+            }
+        }
+
+        void* MenuDestroy(void* self, std::uint32_t flags) noexcept;
+        void* MenuDestroyFromInput(void* input, std::uint32_t flags) noexcept;
+        std::uint32_t FocusProcessMessage(void* self, void* message) noexcept;
+        std::uint32_t OverlayProcessMessage(void* self, void* message) noexcept;
+        void OverlayPostDisplay(void* self) noexcept;
+
+        const MenuApi& Menus() noexcept;
     }
 
-    bool QueueMenu(std::string_view, bool)
+    namespace
     {
-        NotYet(Later::kMenus);
-        return false;
+        const MenuApi& Menus() noexcept
+        {
+            static const bool s_ready = [] {
+                MenuApi& a = MenuApiRaw();
+                a.queueSlot = Resolve("UIMessageQueue", kUiMessageQueueId);
+                a.scaleformSlot = Resolve("BSScaleformManager", kScaleformManagerId);
+                a.registerMenu = reinterpret_cast<RegisterMenu_t>(ResolveCode("UI::RegisterMenu", kRegisterMenuId,
+                    { 0x48, 0x89, 0x5C, 0x24, 0x10, 0x56, 0x57, 0x41, 0x56, 0x48, 0x83, 0xEC, 0x40 }));
+                a.addMessage = reinterpret_cast<AddMessage_t>(ResolveCode("UIMessageQueue::AddMessage", kAddMessageId,
+                    { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x57 }));
+                a.loadMovie = reinterpret_cast<LoadMovie_t>(ResolveCode("BSScaleformManager::LoadMovie", kLoadMovieId,
+                    { 0x48, 0x8B, 0xC4, 0x4C, 0x89, 0x40, 0x18, 0x48, 0x89, 0x50, 0x10, 0x48, 0x89, 0x48, 0x08, 0x55 }));
+                a.ctor = reinterpret_cast<Ctor_t>(ResolveCode("IMenu::IMenu", kIMenuCtorId,
+                    { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x33, 0xFF }));
+                a.dtor = reinterpret_cast<Dtor_t>(ResolveCode("IMenu::~IMenu", kIMenuDtorId,
+                    { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10, 0x57, 0x48, 0x83, 0xEC, 0x20 }));
+                a.fixedCtor = reinterpret_cast<FixedCtor_t>(ResolveCode("BSFixedString(const char*)", kFixedStringCtorId,
+                    { 0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0xC7, 0x01, 0x00, 0x00, 0x00, 0x00 }));
+                a.fixedDtor = reinterpret_cast<Dtor_t>(ResolveCode("~BSFixedString", kFixedStringDtorId, { 0xE9 }));
+                const std::uintptr_t vt = Resolve("IMenu vtable", kVtIMenuId);
+                const std::uintptr_t vti = Resolve("IMenu input vtable", kVtIMenuInputId);
+                const std::uintptr_t process = Resolve("IMenu::ProcessMessage", kIMenuProcessMessageId);
+                bool ok = a.queueSlot && a.scaleformSlot && a.registerMenu && a.addMessage && a.loadMovie && a.ctor &&
+                          a.dtor && a.fixedCtor && a.fixedDtor && process;
+                ok = ok && SlotIs("IMenu vtable", vt, kSlotDtor, Resolve("IMenu deleting dtor", kIMenuDeletingDtorId));
+                ok = ok && SlotIs("IMenu vtable", vt, kSlotProcessMessage, process);
+                ok = ok && SlotIs("IMenu vtable", vt, 4, Resolve("IMenu::AdvanceMovie", kIMenuAdvanceMovieId));
+                ok = ok && SlotIs("IMenu input vtable", vti, kSlotDtor, Resolve("IMenu input dtor thunk", kIMenuInputDtorThunkId));
+                for (int k = 0; ok && k < 2; ++k)
+                    ok = CopyVtable(vt, kPrimarySlots, a.vt[k]) && CopyVtable(vti, kInputSlots, a.vtInput[k]);
+                if (!ok) {
+                    MgLog::error("Magelight: Fallout 4 seam: an engine menu address failed its check - no engine menus");
+                    return false;
+                }
+                a.processMessage = reinterpret_cast<ProcessMessage_t>(process);
+                for (int k = 0; k < 2; ++k) {
+                    a.vt[k][1 + kSlotDtor] = reinterpret_cast<void*>(&MenuDestroy);
+                    a.vtInput[k][1 + kSlotDtor] = reinterpret_cast<void*>(&MenuDestroyFromInput);
+                }
+                a.vt[static_cast<int>(OwnMenu::kFocus)][1 + kSlotProcessMessage] = reinterpret_cast<void*>(&FocusProcessMessage);
+                a.vt[static_cast<int>(OwnMenu::kOverlay)][1 + kSlotProcessMessage] = reinterpret_cast<void*>(&OverlayProcessMessage);
+                a.vt[static_cast<int>(OwnMenu::kOverlay)][1 + kSlotPostDisplay] = reinterpret_cast<void*>(&OverlayPostDisplay);
+                a.processMessage = reinterpret_cast<ProcessMessage_t>(process);
+                a.ok = true;
+                return true;
+            }();
+            (void)s_ready;
+            return MenuApiRaw();
+        }
+
+        // The open focus menu (between its construction and its destruction), for the pause and freeze reads.
+        std::atomic<std::uintptr_t> s_liveFocusMenu{ 0 };
+
+        bool WriteMenuFields(std::uintptr_t menu, OwnMenu kind, std::uint32_t flags, std::uint8_t depth,
+                             std::uint32_t inputContext) noexcept
+        {
+            __try {
+                *reinterpret_cast<std::uint32_t*>(menu + kMenuFlags) = flags;
+                *reinterpret_cast<std::uint8_t*>(menu + kMenuDepth) = depth;
+                if (inputContext != UINT32_MAX) *reinterpret_cast<std::uint32_t*>(menu + kMenuInputContext) = inputContext;
+                *reinterpret_cast<std::uint8_t*>(menu + kMenuKind) = static_cast<std::uint8_t>(kind);
+                return true;
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                return false;
+            }
+        }
+
+        // Builds our menu object: the game's IMenu constructor, our vtables, then the blank movie.
+        void* BuildMenu(OwnMenu kind, bool& loaded) noexcept
+        {
+            loaded = false;
+            const MenuApi& a = Menus();
+            if (!a.ok) return nullptr;
+            void* mem = _aligned_malloc(kMenuAlloc, 16);
+            if (!mem) return nullptr;
+            std::memset(mem, 0, kMenuAlloc);
+            const auto menu = reinterpret_cast<std::uintptr_t>(mem);
+            const int k = static_cast<int>(kind);
+            __try {
+                a.ctor(mem);
+                *reinterpret_cast<void**>(menu) = const_cast<void**>(&a.vt[k][1]);
+                *reinterpret_cast<void**>(menu + kMenuInputSub) = const_cast<void**>(&a.vtInput[k][1]);
+                std::uintptr_t mgr = 0;
+                if (ReadPtr(a.scaleformSlot, mgr) && mgr)
+                    loaded = a.loadMovie(reinterpret_cast<void*>(mgr), mem, reinterpret_cast<void*>(menu + kMenuMovie),
+                                         "magelightfocus", "root1", 1, 0.0f, false);
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                loaded = false;
+            }
+            return mem;
+        }
+
+        void* CreateFocusMenu(const void*) noexcept
+        {
+            bool loaded = false;
+            void* mem = BuildMenu(OwnMenu::kFocus, loaded);
+            if (!mem) return nullptr;
+            std::uint32_t flags = kFlagUsesCursor | kFlagUsesMenuContext | kFlagAllowSaving;
+            bool pause = false, freeze = false;
+            try {
+                pause = GameHost::FocusMenuOpensPaused();
+                freeze = pause && GameHost::FocusMenuOpensFrozen();   // the freeze only with the pause it depends on
+            } catch (...) {}
+            if (pause) flags |= kFlagPausesGame;
+            if (freeze) flags |= kFlagFreezeFrameBackground;
+            const auto menu = reinterpret_cast<std::uintptr_t>(mem);
+            WriteMenuFields(menu, OwnMenu::kFocus, flags, kFo4FocusDepth, kInputContextBasicMenuNav);
+            s_liveFocusMenu.store(menu);
+            try {
+                MgLog::info("Magelight: focus menu built (flags 0x{:X}{}{}, movie {}) on thread {}", flags,
+                    pause ? ", pauses" : "", freeze ? ", world freeze" : "", loaded ? "loaded" : "NOT loaded",
+                    GetCurrentThreadId());
+            } catch (...) {}
+            return mem;
+        }
+
+        void* CreateOverlayMenu(const void*) noexcept
+        {
+            bool loaded = false;
+            void* mem = BuildMenu(OwnMenu::kOverlay, loaded);
+            if (!mem) return nullptr;
+            // kCustomRendering: the movie is not drawn, PostDisplay still runs (0.6). kAssignCursorToRenderer, as
+            // Skyrim's carrier: the engine keeps or hides the cursor by the topmost menu without it.
+            std::uint32_t flags = kFlagAllowSaving | kFlagAssignCursorToRenderer | kFlagCustomRendering;
+            try {
+                if (GameHost::OverlaySkipsFreezeCapture()) flags |= kFlagSkipFreezeCapture;
+            } catch (...) {}
+            WriteMenuFields(reinterpret_cast<std::uintptr_t>(mem), OwnMenu::kOverlay, flags, kFo4OverlayDepth, UINT32_MAX);
+            try {
+                GameHost::OnOverlayLifetime(true);
+            } catch (...) {}
+            return mem;
+        }
+
+        OwnMenu KindOf(void* self) noexcept
+        {
+            std::uint8_t k = 0;
+            __try {
+                k = *reinterpret_cast<const std::uint8_t*>(reinterpret_cast<std::uintptr_t>(self) + kMenuKind);
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+            }
+            return k == static_cast<std::uint8_t>(OwnMenu::kOverlay) ? OwnMenu::kOverlay : OwnMenu::kFocus;
+        }
+
+        void* MenuDestroy(void* self, std::uint32_t flags) noexcept
+        {
+            const OwnMenu kind = KindOf(self);
+            if (kind == OwnMenu::kFocus) {
+                auto expected = reinterpret_cast<std::uintptr_t>(self);
+                s_liveFocusMenu.compare_exchange_strong(expected, 0);
+            } else {
+                try {
+                    GameHost::OnOverlayLifetime(false);
+                } catch (...) {}
+            }
+            Menus().dtor(self);
+            if (flags & 1) _aligned_free(self);
+            return self;
+        }
+
+        void* MenuDestroyFromInput(void* input, std::uint32_t flags) noexcept
+        {
+            return MenuDestroy(static_cast<char*>(input) - kMenuInputSub, flags);
+        }
+
+        std::uint32_t MessageType(void* message) noexcept
+        {
+            std::uint32_t type = UINT32_MAX;
+            ReadU32(reinterpret_cast<std::uintptr_t>(message) + kMsgType, type);
+            return type;
+        }
+
+        // A user event's name, when the message is a BSUIMessageData (its RTTI says so; the name field is only read then).
+        bool UserEventName(void* message, char* out, std::size_t size) noexcept
+        {
+            out[0] = '\0';
+            char cls[64];
+            if (!RttiName(reinterpret_cast<std::uintptr_t>(message), cls, sizeof(cls)) || std::strcmp(cls, "BSUIMessageData") != 0)
+                return false;
+            std::uintptr_t entry = 0;
+            if (!ReadPtr(reinterpret_cast<std::uintptr_t>(message) + kMsgUserEventName, entry) || !entry) return false;
+            ReadFixedString(entry, out, size);
+            return out[0] != '\0';
+        }
+
+        std::uint32_t FocusProcessMessage(void* self, void* message) noexcept
+        {
+            const std::uint32_t type = MessageType(message);
+            if (type == kMsgUserEvent) {
+                char ev[64];
+                const bool named = UserEventName(message, ev, sizeof(ev));
+                try {
+                    if (named && std::strcmp(ev, "Cancel") == 0) {
+                        GameHost::OnFocusMenuCancel();
+                        return kResultHandled;
+                    }
+                    // Every other menu-mode user event is the page's business (the window procedure delivers keys) and
+                    // is kept from the menus below (invariant 17's reason, Skyrim's focus menu).
+                    static std::mutex s_seenMutex;
+                    static std::vector<std::string> s_seen;
+                    const std::string name = named ? ev : "(unnamed)";
+                    std::lock_guard lk(s_seenMutex);
+                    if (std::find(s_seen.begin(), s_seen.end(), name) == s_seen.end()) {
+                        s_seen.push_back(name);
+                        MgLog::info("Magelight: menu user event '{}' swallowed by the focus menu", name);
+                    }
+                } catch (...) {}
+                return kResultHandled;
+            }
+            if (type == kMsgHide) {
+                try {
+                    GameHost::OnFocusMenuHide();
+                } catch (...) {}
+            }
+            return Menus().processMessage(self, message);
+        }
+
+        std::uint32_t OverlayProcessMessage(void* self, void* message) noexcept
+        {
+            // IMenu::ProcessMessage feeds a Scaleform event to this menu's movie and answers handled, which would take
+            // the mouse and keys from every menu under it: pass them on (Skyrim's carrier).
+            const std::uint32_t type = MessageType(message);
+            if (type == kMsgUserEvent || type == 5 /* kScaleformEvent */) return kResultPassOn;
+            return Menus().processMessage(self, message);
+        }
+
+        void OverlayPostDisplay(void*) noexcept
+        {
+            try {
+                GameHost::OnOverlayPostDisplay();
+            } catch (...) {}
+        }
+
+        bool ReadLiveFocusFlags(std::uint32_t& flags) noexcept
+        {
+            const std::uintptr_t menu = s_liveFocusMenu.load();
+            return menu && ReadU32(menu + kMenuFlags, flags);
+        }
+
+        bool QueueMenuRaw(const MenuApi& a, const char* name, std::uint32_t type) noexcept
+        {
+            std::uintptr_t queue = 0;
+            if (!ReadPtr(a.queueSlot, queue) || !queue) return false;
+            __try {
+                alignas(8) unsigned char fs[8] = {};
+                a.fixedCtor(fs, name);
+                a.addMessage(reinterpret_cast<void*>(queue), fs, type);
+                a.fixedDtor(fs);
+                return true;
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                return false;
+            }
+        }
+
+        bool RegisterMenuRaw(const MenuApi& a, const char* name, Create_t create) noexcept
+        {
+            const std::uintptr_t ui = Singleton(UiSlot());
+            if (!ui) return false;
+            __try {
+                a.registerMenu(reinterpret_cast<void*>(ui), name, create, nullptr);
+                return true;
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                return false;
+            }
+        }
     }
 
-    bool FocusMenuPauses() { return false; }
-    bool FocusMenuFrozen() { return false; }
+    bool RegisterMenu(OwnMenu menu)
+    {
+        const MenuApi& a = Menus();
+        if (!a.ok) return false;
+        const bool focus = menu == OwnMenu::kFocus;
+        const char* name = focus ? kFocusMenuName : kOverlayMenuName;
+        if (!RegisterMenuRaw(a, name, focus ? &CreateFocusMenu : &CreateOverlayMenu)) {
+            MgLog::error("Magelight: Fallout 4 seam: registering '{}' failed", name);
+            return false;
+        }
+        return true;
+    }
+
+    bool QueueMenu(std::string_view name, bool show)
+    {
+        const MenuApi& a = Menus();
+        if (!a.ok) return false;
+        const std::string n(name);
+        return QueueMenuRaw(a, n.c_str(), show ? kMsgShow : kMsgHide);
+    }
+
+    bool FocusMenuPauses()
+    {
+        std::uint32_t flags = 0;
+        return ReadLiveFocusFlags(flags) && (flags & kFlagPausesGame);
+    }
+
+    bool FocusMenuFrozen()
+    {
+        std::uint32_t flags = 0;
+        return ReadLiveFocusFlags(flags) && (flags & kFlagFreezeFrameBackground);
+    }
+
+    // Changing the pause or the freeze of an open focus menu (invariant 18) comes with the rest of the pause work
+    // (Phase 3c); until then a page's change takes effect at its next open.
     bool SetFocusMenuFrozen(bool) { return false; }
     bool SetFocusMenuPause(bool) { return false; }
 
