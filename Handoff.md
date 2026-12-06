@@ -83,7 +83,10 @@ Left for Phase 2's exit (`PortingPlan.md`):
   alt-tab, quit to the main menu, load, New Game; no stall, no error. The pages' first frames cost one 229 ms present
   there (the loads run in the game's frame; staggered as on Skyrim), then 0.2-0.3 ms a frame. With the page thread
   off the badge also shows over a return to the main menu and over the New Game intro: as designed (`ViewShowsNow`).
-- Run with `"forceCpu": true` (New Game and quit to the main menu are done with the defaults).
+- ~~`"forceCpu": true`~~ **done 2026-12-05**: the CPU rasterizer on the page thread, which falls back from async to a
+  deferred context (Direct3D emulates its command lists); load, alt-tab, quit to the main menu, load; no stall, no
+  error. One 31 ms present right after the first load (the pages' first uploads), then about 0.13 ms a frame; the page
+  thread's own worst frame was 220 ms while the pages loaded, which the game thread does not wait for.
 - The app page (`views/app`) needs UI mode, which needs Phase 3; the exit's "badge and app pages draw" splits:
   badge now, app with Phase 3.
 - **One 1.7 s stall on the first page frame** (the stall watchdog, once per session so far): the present thread was
