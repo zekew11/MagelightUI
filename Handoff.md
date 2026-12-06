@@ -461,6 +461,28 @@ Layouts confirmed on AE: RendererData (device +0x48, window 0 at +0x58: hwnd +0,
 `UI +0x190` menu stack (size +0x1A0, ordered by depth); `UI +0x1E0` is the pause count; `+0x1EC` / `+0x1F0` the
 freeze-background / freeze-pause counts (0.4).
 
+### Phase 10b: Next-Gen 1.10.984, offline check (2026-12-06)
+
+The user made a second install on 1.10.984 (`E:\Games\Fallout4-NG`, its own MO2 instance `Fallout 4-NG`, F4SE
+0.7.2, the NG Address Library, Buffout 4 NG; the exe swapped by `download_depot 377160 377162
+5698952341602575696`). Its exe's `.text` is Steam-DRM encrypted on disk (the AE exe's is not), so code bytes can only
+be read in the running game. Checked offline against the NG bin and a Ghidra-exported 1.10.984 PDB (Nexus 64880,
+read with `spikes/fo4/tools/pdb_publics.py`):
+- 27 of the seam's 34 ids exist in the NG bin with the same id. Every code id lands exactly on a PDB function start;
+  the named ones match (MemoryManager::Allocate, UIUtils::PlayMenuSound, UIMessageQueue::AddMessage,
+  BSScaleformManager::LoadMovie, IMenu::AdvanceMovie, BSFixedString's ctor; the dtor is a thunk on both). The Present
+  hook's id is the PDB's `BSGraphics::Renderer::End`: to confirm in game.
+- All 8 vtables have the same RTTI class on NG, and every slot the seam checks holds the same function (VM 0x2E,
+  IMenu 0/3/4, the input thunk, CursorMenu 4).
+- The 7 AE-only singleton ids (47xxxxx) are absent. CommonLibF4 names NG ids for four: UI 2689028, UIMessageQueue
+  2689091, ControlMap 2692014, MemoryManager getter 2193197 (all present in the NG bin; unchecked). BSScaleformManager,
+  BSInputEnableManager and MenuCursor have Old-Gen ids only (absent from the NG bin).
+- Not checked: the struct offsets (UI +0x190 / +0x1E0 / +0x1EC, ControlMap +0x140, MenuCursor +0x24/+0x28,
+  RendererData's window and target), the code prologues.
+
+Next: a read-only NG spike plugin: each code id's prologue in memory, each singleton by its object's RTTI, a scan of
+`.data` for the three unknown singletons, and the struct offsets read at the main menu and in game.
+
 ## Open items carried forward
 
 - **Phase 9's soak, part 1 (2026-12-06, 1.10.0.0, about an hour):** 16 quick / Main Menu loads, pages opened and
