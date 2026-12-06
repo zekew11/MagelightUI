@@ -670,3 +670,29 @@ id 2689134, absent on AE, 0.7), and persistence across loads is the plugin's.
 `RegisterForExternalEvent("Magelight_ViewDomReady", "OnMlDomReady")`. The callback's parameters are a choice to make
 (Skyrim's handler takes eventName, strArg, numArg and a sender Form; a plain `(string strArg, int view)` fits
 Fallout 4 better). In the host it replaces one function, `DeliverToScripts` in `MagelightPapyrusFO4.cpp`.
+
+### D7 spike `spikes/fo4/d7-events` (MgSpikeD7), run 2026-12-06 on AE 1.11.240: **passed**
+
+Route A as recommended, with the callback signature the user chose, `Function OnX(string strArg, int view)`.
+- **Disassembly first:** AE's VM vtable is `+0x28FB520` (as in 0.7). Slot 0x2E (`DispatchMethodCall`, handle form) is
+  `+0x211CEB0`, and slot 0x2C (`DispatchStaticCall`) is `+0x211CB20`. Slot 0x2E passes the argument functor to id
+  2315262, which calls `[functor+0x38]` slot 2: an MSVC `std::function`, the NG form CommonLibF4 declares. The VM
+  pointer is the one F4SE passes to the natives' register callback, and the spike checks the vtable and both slots
+  against it at load.
+- **Delivery:** a receiver (an activator in a generated `MgSpikeD7.esp`, placed at the player) registered in `OnInit`.
+  `Fire` found it (`script 'MgSpikeD7Receiver'`, handle `0xFFFFFF0010D5`), `DispatchMethodCall` returned true, and
+  `OnMlTest('Hello|from the plugin', 7)` ran on the main thread 34 ms later, at the VM's next update, with the console
+  open. The dispatch itself took 50 to 300 us.
+- **A dispatch from an F4SE task** queued 3 s later on another thread ran on the main thread and was delivered.
+- **Save and load:** after a reload, `Fire` found the same registration without a new `Register` (F4SE's cosave),
+  and the callback ran.
+- **`DispatchStaticCall`** to a global `OnStatic(string, int)` was delivered.
+- **A callback with the wrong parameters** (`OnMlBad(string)` given string + int): `DispatchMethodCall` returned true
+  and the callback **never ran**. So the plugin cannot tell; the Papyrus log (off in this run) is where the VM says so.
+  A scripter's handler must match exactly.
+- **Case folding goes both ways:** the script's `"static"` and `"later"` reached the native as `"STATIC"` and `"Later"`.
+  A host string becomes a `BSFixedString` when it is packed, so a short `strArg` equal but for case to a pooled
+  string arrives in the pool's spelling. `modId|detail` and JSON payloads are unlikely to collide.
+- **Compiling a receiver** needs F4SE's `ScriptObject.psc` (`RegisterForExternalEvent`) on the import path: F4SE's
+  archive ships it in `Data\Scripts\Source\User`, and an ianpatt/f4se clone holds it as `scripts\vanilla` plus
+  `scripts\modified`, joined (`compile.ps1`).
