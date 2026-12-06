@@ -5,7 +5,24 @@ spike found). The project rules are in `CLAUDE.md`.
 
 ## Where we are
 
-**Phase 0 (research spikes) is done: 0.1 to 0.8. Next is Phase 1 (PortingPlan.md).**
+**Phase 0 (research spikes) is done: 0.1 to 0.8. Phase 1 is under way: step 1.4's seam is done; the switch to
+Fallout 4 (1.1 to 1.3, 1.5, and `GameFO4.cpp`) is next.**
+
+### Phase 1 progress
+
+- **The seam (1.4), done in Skyrim first** (`docs/FO4_SEAM.md`): `src/Game.h` is the engine-free interface
+  (`Game::` what the host asks, `GameHost::` what the engine reports). `src/GameSkyrim.cpp` implements it over
+  CommonLibSSE-NG as a temporary scaffold. `Magelight.cpp` and the other shared files make no engine call
+  (`python -I tools/engine_uses.py src/Magelight.cpp` reports 0) and get the extender's headers only through
+  `src/GameLog.h` (`MgLog::` is the logger). Each area was built against Skyrim and committed; the build passes
+  `tools/check_stage.ps1`. Not run in Skyrim (no Skyrim test here), and it does not need to be: GameFO4.cpp replaces it.
+- **Per-game files:** `main.cpp`, `MagelightPapyrus.cpp`, `MagelightSound.cpp`, `GameLog.h`, `cmake/PCH.h`,
+  `GameSkyrim.cpp`.
+- **Next:** `GameFO4.cpp` (real: tasks, IsVR false, the swapchain, HUD message, menu queries; stubs for the rest,
+  each logging once), the F4SE `main.cpp`, stub Papyrus and sound files, the port in `vcpkg.json` / `cmake/PCH.h`,
+  `MG_VR OFF` in CMake, `build.ps1` / `check_stage.ps1` / `package.ps1` staging `F4SE\Plugins`. Then Phase 1's
+  exit: the plugin loads in Fallout 4, writes `Magelight.log`, `PreloadRuntime` succeeds, and it stays inert.
+- **A baseline Skyrim build** lives in `C:\mgl` (vcpkg packages cached; a rebuild takes a few minutes).
 
 | Spike | Status | Result in one line |
 |---|---|---|
