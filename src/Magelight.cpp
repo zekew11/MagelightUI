@@ -2959,14 +2959,9 @@ namespace Magelight {
     // (s_fieldTextEntry), one reaching this menu goes into that field. SimpleIME frees the event after the frame, so it
     // is only read here. True: taken. Control characters are taken but not typed: their keys reach the page through
     // the key fallback. Game thread (the focus menu).
-    static bool TakeImeHostChar(const RE::UIMessage& msg)
+    static bool TakeImeHostChar(std::uint32_t code)
     {
         if (!s_fieldTextEntry.load() || !s_focused.load()) return false;
-        const auto* d = static_cast<const RE::BSUIScaleformData*>(msg.data);
-        if (!d || !d->scaleformEvent || d->scaleformEvent->type != RE::GFxEvent::EventType::kCharEvent) return false;
-        // Scaleform's GFxCharEvent, which CommonLib does not declare: the UTF-16 unit follows the 4-byte event type.
-        std::uint32_t code = 0;
-        std::memcpy(&code, reinterpret_cast<const std::byte*>(d->scaleformEvent) + sizeof(RE::GFxEvent), sizeof(code));
         if (code < 0x20 || code == 0x7F || code > 0xFFFF) return true;
         static wchar_t s_high = 0;   // a high surrogate, until its low half comes
         wchar_t units[2]{};
@@ -2980,103 +2975,44 @@ namespace Magelight {
         return true;
     }
 
-    class MagelightFocusMenu final : public RE::IMenu
+    // The focus menu's reports (Game::OwnMenu::kFocus; the seam holds its engine side).
+    bool GameHost::FocusMenuOpensPaused() { return s_focusMenuPause.load(); }
+    bool GameHost::FocusMenuOpensFrozen() { return s_focusMenuFreeze.load(); }
+
+    void GameHost::OnFocusMenuCancel()
     {
-    public:
-        static constexpr const char* MENU_NAME = "MagelightFocus";
-        static constexpr std::int8_t kDepth = 10;   // above SA's carrier (0), below the CursorMenu
-
-        MagelightFocusMenu()
-        {
-            using F = RE::UI_MENU_FLAGS;
-            depthPriority = kDepth;
-            inputContext  = RE::UserEvents::INPUT_CONTEXT_ID::kMenuMode;
-            menuFlags.set(F::kUsesCursor, F::kUsesMenuContext, F::kDontHideCursorWhenTopmost,
-                          F::kCustomRendering, F::kAllowSaving);
-            if (s_focusMenuPause.load()) menuFlags.set(F::kPausesGame);
-            // The world freeze opens with the pause it depends on, as the Journal's does. Never
-            // kTopmostRenderedMenu: it stops the menus below this one drawing, and MagelightOverlay's
-            // PostDisplay is the UI-pass composite (the page would fall back to Present, which frame
-            // generation drops).
-            if (s_focusMenuPause.load() && s_focusMenuFreeze.load()) {
-                menuFlags.set(F::kFreezeFrameBackground);
-                MgLog::info("Magelight: world freeze ON (focus menu open)");
-            }
-            if (auto* sm = RE::BSScaleformManager::GetSingleton()) {
-                sm->LoadMovie(this, uiMovie, "magelightfocus");
-            }
+        GameTask::Scope pumpScope;   // posts from here go through the pump (MagelightGameTask.h)
+        // Escape / gamepad B through the engine: exit UI mode (idempotent with the WndProc Escape path). A page
+        // that captured Escape (0.28.0) keeps it on THIS path too: on VR the keyboard poll is not muted, so a
+        // physical Escape reaches the engine's MenuControls as Cancel and closed the UI under a modal that had
+        // asked for the key (review 2026-09-09).
+        // A view holding the pad gets B from the gamepad router, which closes it itself. On flat the keyboard
+        // device is muted while UI mode is on, so this Cancel is the pad's.
+        if (UiModeViewHoldsPad()) return;
+        // On VR it can be the physical Escape, which follows the keyboard; on flat it is the pad's, which stays the
+        // holder's (invariant 30).
+        if (!(VR::IsVRRuntime() ? EscapeCapturedByUiView() : EscapeCapturedByHolder())) {
+            MgLog::info("Magelight: Cancel through the focus menu - leaving UI mode");
+            GameTask::Post([]() { SetUIMode(false); });
         }
+    }
 
-        static RE::IMenu* Create() { return new MagelightFocusMenu(); }
+    bool GameHost::OnFocusMenuChar(std::uint32_t code)
+    {
+        GameTask::Scope pumpScope;
+        return TakeImeHostChar(code);
+    }
 
-        RE::UI_MESSAGE_RESULTS ProcessMessage(RE::UIMessage& msg) override
-        {
-            GameTask::Scope pumpScope;   // posts from here go through the pump (MagelightGameTask.h)
-            if (msg.type == RE::UI_MESSAGE_TYPE::kUserEvent) {
-                if (auto* d = static_cast<RE::BSUIMessageData*>(msg.data)) {
-                    if (d->fixedStr == "Cancel") {
-                        // Escape / gamepad B through the engine: exit UI mode
-                        // (idempotent with the WndProc Escape path). A page
-                        // that captured Escape (0.28.0) keeps it on THIS path
-                        // too: on VR the keyboard poll is not muted, so a
-                        // physical Escape reaches the engine's MenuControls as
-                        // Cancel and closed the UI under a modal that had
-                        // asked for the key (review 2026-09-09).
-                        // A view holding the pad gets B from the gamepad router, which closes it itself. On flat
-                        // the keyboard device is muted while UI mode is on, so this Cancel is the pad's.
-                        if (UiModeViewHoldsPad()) return RE::UI_MESSAGE_RESULTS::kHandled;
-                        // On VR it can be the physical Escape, which follows the keyboard; on flat it is the pad's,
-                        // which stays the holder's (invariant 30).
-                        if (!(VR::IsVRRuntime() ? EscapeCapturedByUiView() : EscapeCapturedByHolder())) {
-                            MgLog::info("Magelight: Cancel through the focus menu - leaving UI mode");
-                            GameTask::Post([]() { SetUIMode(false); });
-                        }
-                        return RE::UI_MESSAGE_RESULTS::kHandled;
-                    }
-                    // Every other menu-mode user event (Backspace, Enter,
-                    // arrows, F-keys — the controlmap's 0x10 group) is the
-                    // page's business and was already delivered through the
-                    // window proc. Swallow it here so it cannot fall through
-                    // to whatever engine menu sits beneath us (field
-                    // 2026-09-03: the cursor froze right after Backspace).
-                    static std::unordered_set<std::string> s_seen;
-                    const std::string ev = d->fixedStr.c_str() ? d->fixedStr.c_str() : "";
-                    if (s_seen.insert(ev).second)
-                        MgLog::info("Magelight: menu user event '{}' swallowed by the focus menu", ev);
-                    return RE::UI_MESSAGE_RESULTS::kHandled;
-                }
-            } else if (msg.type == RE::UI_MESSAGE_TYPE::kScaleformEvent) {
-                if (TakeImeHostChar(msg)) return RE::UI_MESSAGE_RESULTS::kHandled;
-            } else if (msg.type == RE::UI_MESSAGE_TYPE::kHide) {
-                // Engine-initiated close (loading screen, force-close): UI mode must follow, decided once the
-                // queue has run (CheckFocusMenuClosed): a hide of our own while UI mode is on (the held menu
-                // closed before a re-entry's show) leaves the menu open again by then.
-                if (s_focused.load()) {
-                    s_focusMenuHideSeen.store(true);
-                    ArmFocusMenuCloseCheck();
-                }
-            }
-            return RE::IMenu::ProcessMessage(msg);
+    void GameHost::OnFocusMenuHide()
+    {
+        // Engine-initiated close (loading screen, force-close): UI mode must follow, decided once the queue has run
+        // (CheckFocusMenuClosed): a hide of our own while UI mode is on (the held menu closed before a re-entry's
+        // show) leaves the menu open again by then.
+        if (s_focused.load()) {
+            s_focusMenuHideSeen.store(true);
+            ArmFocusMenuCloseCheck();
         }
-
-        void PostDisplay() override {}  // kCustomRendering: nothing to draw
-
-        // ── Skyrim VR object layout (0.17.2) ─────────────────────────────
-        // IMenu is 0x30 bytes on SE/AE but 0x40 on VR: the VR engine keeps
-        // unk30 (set through the VR-only vfunc 09), unk34 and a
-        // BSFixedString menuName at 0x38 on EVERY menu. CommonLibSSE-NG's
-        // cross-runtime build leaves those out of the struct and reaches
-        // them by relocation (GetVRRuntimeData -> this+0x30), so an object
-        // allocated at the SE size hands the VR engine garbage past its end:
-        // opening this menu crashed SkyrimVR.exe reading menuName on the
-        // first F10 in the headset (2026-09-03, VR-2 field pass). These
-        // members reproduce the VR tail exactly; on SE they are dead weight
-        // the engine never looks at.
-        REX::EnumSet<RE::UI_MENU_Unk09, std::uint32_t> vrUnk30{ RE::UI_MENU_Unk09::kNone };   // 30
-        std::byte                                      vrUnk34{ 1 };                          // 34
-        RE::BSFixedString                              vrMenuName{ MENU_NAME };               // 38
-    };
-    static_assert(sizeof(MagelightFocusMenu) == 0x40, "MagelightFocusMenu must match the VR IMenu size (0x40)");
+    }
 
     static void RegisterFocusMenu()
     {
@@ -3087,10 +3023,9 @@ namespace Magelight {
                 SysInfo::ForLog(swf));
             return;
         }
-        if (auto* ui = RE::UI::GetSingleton()) {
-            ui->Register(MagelightFocusMenu::MENU_NAME, MagelightFocusMenu::Create);
+        if (Game::RegisterMenu(Game::OwnMenu::kFocus)) {
             s_focusMenuRegistered = true;
-            MgLog::info("Magelight: engine menu '{}' registered", MagelightFocusMenu::MENU_NAME);
+            MgLog::info("Magelight: engine menu '{}' registered", Game::kFocusMenuName);
         }
     }
 
@@ -3138,51 +3073,11 @@ namespace Magelight {
     // while it is up: it must never stay open over plain gameplay, and a click-through HUD view draws from the
     // end-of-frame hook instead behind a wrapper (s_endOfFrameFallback), else at Present. It takes no input: user
     // events and Scaleform events (the mouse and the keys a menu's movie reads) pass on to the menus below it.
-    class MagelightOverlayMenu final : public RE::IMenu
-    {
-    public:
-        static constexpr const char* MENU_NAME = "MagelightOverlay";
-
-        MagelightOverlayMenu()
-        {
-            using F = RE::UI_MENU_FLAGS;
-            depthPriority = 9;  // over the game's menus (3) and HUD, under the focus menu (10), which stays topmost
-            // kAssignCursorToRenderer, as the HUD has: when a menu closes, the engine keeps or hides the cursor by the
-            // topmost menu without it, and this menu (no kUsesCursor) would hide the cursor of the Journal or the
-            // Inventory under it.
-            menuFlags.set(F::kAllowSaving, F::kAssignCursorToRenderer);
-            // Out of the capture the world freeze shows as its background, or a translucent page would show
-            // its own stale copy under itself. Only while the freeze is enabled: "freezeWorld": false gives
-            // back 0.30.6's carrier flags.
-            if (s_freezeWorldCfg.load() && s_freezeSkipCapture.load())
-                menuFlags.set(F::kSkipRenderDuringFreezeFrameScreenshot);
-            if (auto* sm = RE::BSScaleformManager::GetSingleton()) {
-                sm->LoadMovie(this, uiMovie, "magelightfocus");
-            }
-            s_carrierOpen.store(true);
-        }
-
-        ~MagelightOverlayMenu() override { s_carrierOpen.store(false); }
-
-        static RE::IMenu* Create() { return new MagelightOverlayMenu(); }
-
-        RE::UI_MESSAGE_RESULTS ProcessMessage(RE::UIMessage& msg) override
-        {
-            // IMenu::ProcessMessage feeds a Scaleform event to this menu's own movie and answers handled, which
-            // would take the mouse and keys from every menu under depth 9 (the Tween, Stats and Level Up menus).
-            if (msg.type == RE::UI_MESSAGE_TYPE::kUserEvent || msg.type == RE::UI_MESSAGE_TYPE::kScaleformEvent)
-                return RE::UI_MESSAGE_RESULTS::kPassOn;
-            return RE::IMenu::ProcessMessage(msg);
-        }
-
-        void PostDisplay() override { if (!s_engineComposite.load()) UiPassComposite(); }
-
-        // VR object layout: see MagelightFocusMenu.
-        REX::EnumSet<RE::UI_MENU_Unk09, std::uint32_t> vrUnk30{ RE::UI_MENU_Unk09::kNone };   // 30
-        std::byte                                      vrUnk34{ 1 };                          // 34
-        RE::BSFixedString                              vrMenuName{ MENU_NAME };               // 38
-    };
-    static_assert(sizeof(MagelightOverlayMenu) == 0x40, "MagelightOverlayMenu must match the VR IMenu size (0x40)");
+    // The carrier's reports (Game::OwnMenu::kOverlay; the seam holds its engine side). The capture skip only while
+    // the freeze is enabled: "freezeWorld": false gives back 0.30.6's carrier flags.
+    bool GameHost::OverlaySkipsFreezeCapture() { return s_freezeWorldCfg.load() && s_freezeSkipCapture.load(); }
+    void GameHost::OnOverlayLifetime(bool open) { s_carrierOpen.store(open); }
+    void GameHost::OnOverlayPostDisplay() { if (!s_engineComposite.load()) UiPassComposite(); }
 
     // `chain`: what the game swapchain's vtable says it is (InstallHook reads it).
     enum class SwapChainKind { kDxgi, kStreamline, kWrapper };
@@ -3241,11 +3136,10 @@ namespace Magelight {
             MgLog::warn("Magelight: magelightfocus.swf missing - views draw at Present");
             return;
         }
-        if (auto* ui = RE::UI::GetSingleton()) {
-            ui->Register(MagelightOverlayMenu::MENU_NAME, MagelightOverlayMenu::Create);
+        if (Game::RegisterMenu(Game::OwnMenu::kOverlay)) {
             s_overlayMenuRegistered = true;
             MgLog::info("Magelight: composite '{}' - views draw in the game's UI pass ('{}'){}", s_compositeMode,
-                MagelightOverlayMenu::MENU_NAME,
+                Game::kOverlayMenuName,
                 s_compositeMode == "auto" && chain == SwapChainKind::kWrapper && !s_engineMode
                     ? " - the game swapchain is a wrapper, not dxgi's own" : "");
             if (chain == SwapChainKind::kWrapper && !s_engineMode && InstallEngineEndHook()) {
@@ -3267,14 +3161,11 @@ namespace Magelight {
         if (!s_overlayMenuRegistered) return;
         if (s_mainMenuOpen.load()) wanted = false;   // main-menu pages take no carrier
         if (wanted && s_renderDead.load()) return;   // FrameWork stops at render death: nothing would close it again
-        auto* ui = RE::UI::GetSingleton();
-        auto* q = RE::UIMessageQueue::GetSingleton();
-        if (!ui || !q) return;
         using Clock = std::chrono::steady_clock;
         static Clock::time_point s_nextShow{}, s_nextHide{}, s_lastWanted{};
         static bool s_hideQueued = false;
         const auto now = Clock::now();
-        const bool openNow = ui->IsMenuOpen(MagelightOverlayMenu::MENU_NAME);
+        const bool openNow = Game::IsMenuOpen(Game::kOverlayMenuName);
         if (!openNow || (s_hideQueued && now >= s_nextHide)) s_hideQueued = false;
         const bool open = openNow && !s_hideQueued;
         if (wanted) {
@@ -3283,13 +3174,12 @@ namespace Magelight {
             if (!open && now >= s_nextShow) {
                 s_nextShow = now + std::chrono::seconds(2);
                 s_hideQueued = false;
-                q->AddMessage(MagelightOverlayMenu::MENU_NAME, RE::UI_MESSAGE_TYPE::kShow, nullptr);
+                Game::QueueMenu(Game::kOverlayMenuName, true);
             }
         } else if (open && now - s_lastWanted >= std::chrono::seconds(1) && now >= s_nextHide) {
             s_nextHide = now + std::chrono::seconds(2);
             s_nextShow = Clock::time_point{};
-            s_hideQueued = true;
-            q->AddMessage(MagelightOverlayMenu::MENU_NAME, RE::UI_MESSAGE_TYPE::kHide, nullptr);
+            s_hideQueued = Game::QueueMenu(Game::kOverlayMenuName, false);
         }
     }
 
@@ -3300,21 +3190,15 @@ namespace Magelight {
     static void NoteUiPassState(bool defer, bool interactiveVisible)
     {
         if (!s_overlayMenuRegistered || !s_uiPassSeen.load() || s_uiPassBroken.load()) return;
-        auto* ui = RE::UI::GetSingleton();
-        if (!ui) return;
         static bool s_logged = true;   // last logged state: drawing in the UI pass
         static int  s_streak = 0, s_stops = 0;
-        const bool carrierUp = interactiveVisible && ui->IsMenuOpen(MagelightOverlayMenu::MENU_NAME);
+        const bool carrierUp = interactiveVisible && Game::IsMenuOpen(Game::kOverlayMenuName);
         const bool state = defer || !carrierUp;   // only a silent carrier counts as stopped
         if (state == s_logged) { s_streak = 0; return; }
         if (++s_streak < 10) return;
         s_streak = 0;
         s_logged = state;
-        bool frozen = false;
-        if (s_focusMenuRegistered) {
-            if (const auto m = ui->GetMenu(MagelightFocusMenu::MENU_NAME))
-                frozen = m->menuFlags.all(RE::UI_MENU_FLAGS::kFreezeFrameBackground);
-        }
+        const bool frozen = s_focusMenuRegistered && Game::FocusMenuFrozen();
         if (s_stops > 20) return;   // capped: the state still tracks, silently
         if (!state) {
             if (++s_stops > 20) { MgLog::info("Magelight: UI pass stop lines capped for this session"); return; }
@@ -3770,7 +3654,7 @@ namespace Magelight {
     {
         if (!s_focusMenuRegistered) return true;   // no focus menu: Magelight shows and hides the cursor itself
         auto* ui = RE::UI::GetSingleton();
-        return ui && ui->IsMenuOpen(MagelightFocusMenu::MENU_NAME);
+        return ui && ui->IsMenuOpen(Game::kFocusMenuName);
     }
     using CursorProcessMessageFn = RE::UI_MESSAGE_RESULTS (*)(RE::IMenu*, RE::UIMessage&);
     static CursorProcessMessageFn     s_origCursorProcessMessage = nullptr;
@@ -3876,7 +3760,7 @@ namespace Magelight {
         if (!ui) return;
         // Ours, drawing nothing over the pages: the focus menu is an empty movie, and the vanilla cursor is kept
         // hidden while UI mode is on (HideVanillaCursor).
-        const std::string_view overlay = MagelightOverlayMenu::MENU_NAME, focus = MagelightFocusMenu::MENU_NAME,
+        const std::string_view overlay = Game::kOverlayMenuName, focus = Game::kFocusMenuName,
                                cursor = Game::MenuName(Game::Menu::kCursor);
         bool past = false;
         bool cursorAfterPages = false;
@@ -4059,13 +3943,10 @@ namespace Magelight {
     }
 
     // Game thread.
-    static void DropFreezeWorld(RE::IMenu* menu, const char* why)
+    static void DropFreezeWorld(const char* why)
     {
-        using F = RE::UI_MENU_FLAGS;
-        if (menu && menu->menuFlags.all(F::kFreezeFrameBackground)) {
-            menu->menuFlags.reset(F::kFreezeFrameBackground);
+        if (Game::FocusMenuFrozen() && Game::SetFocusMenuFrozen(false))
             MgLog::info("Magelight: world freeze OFF ({})", why);
-        }
     }
 
     // Game thread. Makes the live focus menu's flag match what the UI-mode view wants and the pause allows.
@@ -4073,16 +3954,11 @@ namespace Magelight {
     {
         const bool want = UiViewWantsFreeze() && !s_mainMenuOpen.load();   // no world to freeze at the main menu
         s_focusMenuFreeze.store(want);   // a focus menu shown later (the watchdog's re-show) starts with it
-        auto* ui = RE::UI::GetSingleton();
-        if (!ui || !s_focusMenuRegistered) return;
-        const auto menu = ui->GetMenu(MagelightFocusMenu::MENU_NAME);
-        if (!menu) return;
-        using F = RE::UI_MENU_FLAGS;
-        const bool paused = menu->menuFlags.all(F::kPausesGame) && ui->GameIsPaused();
-        const bool has = menu->menuFlags.all(F::kFreezeFrameBackground);
+        if (!s_focusMenuRegistered || !Game::IsMenuOpen(Game::kFocusMenuName)) return;
+        const bool paused = Game::FocusMenuPauses() && Game::GameIsPaused();
+        const bool has = Game::FocusMenuFrozen();
         if (want && paused) {
-            if (!has) {
-                menu->menuFlags.set(F::kFreezeFrameBackground);
+            if (!has && Game::SetFocusMenuFrozen(true)) {
                 MgLog::info("Magelight: world freeze ON (view {}, {})", s_uiModeView.load(), why);
             }
             return;
@@ -4093,7 +3969,7 @@ namespace Magelight {
                 MgLog::warn("Magelight: the game is running under the world freeze (another mod cleared the "
                                 "pause?) - freeze dropped; it returns with the pause");
         }
-        DropFreezeWorld(menu.get(), why);
+        DropFreezeWorld(why);
     }
 
     // The engine's input-context stack, bottom to top, in ControlMap's numbering (0 gameplay, 1 menu mode); the top
@@ -4229,9 +4105,7 @@ namespace Magelight {
     {
         if (!gen || !s_heldGen.compare_exchange_strong(gen, 0)) return;
         if (s_focused.load()) return;   // UI mode came back: it owns the menu and the controls again
-        if (s_focusMenuRegistered)
-            if (auto* queue = RE::UIMessageQueue::GetSingleton())
-                queue->AddMessage(MagelightFocusMenu::MENU_NAME, RE::UI_MESSAGE_TYPE::kHide, nullptr);
+        if (s_focusMenuRegistered) Game::QueueMenu(Game::kFocusMenuName, false);
         if (auto* cm = RE::ControlMap::GetSingleton()) SetGameControlsSuspended(cm, false);
         MgLog::info("Magelight: controls restored ({})", why);
     }
@@ -4387,13 +4261,11 @@ namespace Magelight {
         const bool holdForRelease = (heldAtExit.Any() || padAtExit) && ArmControlsHold(heldAtExit, padAtExit);
         const bool holdCancelled = on && s_heldGen.exchange(0) != 0;
 
-        if (auto* queue = RE::UIMessageQueue::GetSingleton()) {
+        {
             // The focus menu is kUsesCursor, so the engine opens and closes the Cursor Menu with it. A show or hide of
             // our own beside it makes the engine rebuild the menu within a millisecond, which cursor mods that keep
             // state on it can crash on. Without the focus menu (its movie missing) nothing else opens the cursor.
-            if (!s_focusMenuRegistered)
-                queue->AddMessage(RE::CursorMenu::MENU_NAME,
-                    on ? RE::UI_MESSAGE_TYPE::kShow : RE::UI_MESSAGE_TYPE::kHide, nullptr);
+            if (!s_focusMenuRegistered) Game::QueueMenu(Game::MenuName(Game::Menu::kCursor), on);
             // Our engine menu rides the same queue; pause is decided per open
             // (the flag is read by the menu's constructor on show).
             if (s_focusMenuRegistered) {
@@ -4407,11 +4279,8 @@ namespace Magelight {
                 // to open makes the engine hide it, and its close then opens a new one for the focus menu.
                 if (on) SyncOverlayMenu(true);
                 // A held menu closes first, so the show builds a new one with this entry's pause flag.
-                if (holdCancelled)
-                    queue->AddMessage(MagelightFocusMenu::MENU_NAME, RE::UI_MESSAGE_TYPE::kHide, nullptr);
-                if (on || !holdForRelease)
-                    queue->AddMessage(MagelightFocusMenu::MENU_NAME,
-                        on ? RE::UI_MESSAGE_TYPE::kShow : RE::UI_MESSAGE_TYPE::kHide, nullptr);
+                if (holdCancelled) Game::QueueMenu(Game::kFocusMenuName, false);
+                if (on || !holdForRelease) Game::QueueMenu(Game::kFocusMenuName, on);
             }
         }
         MgLog::info("Magelight: {} {} queued", s_focusMenuRegistered ? "focus menu" : "cursor-menu",
@@ -4501,7 +4370,7 @@ namespace Magelight {
     static void CheckFocusMenuClosed()
     {
         if (!s_focusMenuHideSeen.exchange(false) || !s_focused.load() || !s_focusMenuRegistered) return;
-        if (Game::IsMenuOpen(MagelightFocusMenu::MENU_NAME)) return;
+        if (Game::IsMenuOpen(Game::kFocusMenuName)) return;
         MgLog::info("Magelight: the focus menu was closed by the game - leaving UI mode");
         GameTask::Post([]() { SetUIMode(false); });
     }
@@ -11564,10 +11433,7 @@ float4 ps_straight(VSOut i) : SV_Target {
                 Emit(HostEvent::RenderDead, 0, 0, 0, RenderDeadReasonText());
                 s_deadNoticePending.store(true);
                 if (s_overlayMenuRegistered)
-                    GameTask::Post([]() {
-                        if (auto* q = RE::UIMessageQueue::GetSingleton())
-                            q->AddMessage(MagelightOverlayMenu::MENU_NAME, RE::UI_MESSAGE_TYPE::kHide, nullptr);
-                    });
+                    GameTask::Post([]() { Game::QueueMenu(Game::kOverlayMenuName, false); });
             }
             if (s_focused.load()) GameTask::Post([]() { SetUIMode(false); });
             // A death at start lands at the main menu, where the HUD is closed and a notice would be lost: it
@@ -12177,13 +12043,13 @@ float4 ps_straight(VSOut i) : SV_Target {
     // Menu events only: there the menu map may be read in place (Game::FindMenu).
     static void NoteMenuForGamepad(std::string_view n, bool opening)
     {
-        if (n.empty() || n == MagelightFocusMenu::MENU_NAME || n == MagelightOverlayMenu::MENU_NAME ||
+        if (n.empty() || n == Game::kFocusMenuName || n == Game::kOverlayMenuName ||
             n == Game::MenuName(Game::Menu::kCursor))
             return;
         bool takesPad = false;
         if (opening) {
             Game::MenuInfo m;
-            takesPad = Game::FindMenu(n, m) && m.usesMenuContext && m.depth >= MagelightFocusMenu::kDepth;
+            takesPad = Game::FindMenu(n, m) && m.usesMenuContext && m.depth >= Game::kFocusMenuDepth;
         }
         std::lock_guard<std::mutex> lk(s_padMenusMutex);
         if (takesPad) s_padMenus.insert(std::string(n));
@@ -12628,7 +12494,7 @@ float4 ps_straight(VSOut i) : SV_Target {
             s_loadingMenuOpen.store(opening);
         }
         if (!s_focused.load() && GetTickCount64() - s_uiModeExitedMs.load() < 3000) {
-            if (name == cursorMenu || name == MagelightFocusMenu::MENU_NAME || name == MagelightOverlayMenu::MENU_NAME)
+            if (name == cursorMenu || name == Game::kFocusMenuName || name == Game::kOverlayMenuName)
                 MgLog::info("Magelight: menu '{}' {} after UI mode ended", name, opening ? "OPENED" : "CLOSED");
         }
         if (s_focused.load()) {
@@ -12655,16 +12521,13 @@ float4 ps_straight(VSOut i) : SV_Target {
     static void CursorMenuWatchdog()
     {
         if (!s_focused.load()) return;
-        auto* ui = RE::UI::GetSingleton();
-        auto* q  = RE::UIMessageQueue::GetSingleton();
-        if (!ui || !q) return;
-        if (!ui->IsMenuOpen(RE::CursorMenu::MENU_NAME)) {
+        if (!Game::IsMenuOpen(Game::Menu::kCursor)) {
             MgLog::warn("Magelight: CursorMenu is not open while UI mode is on — re-showing it");
-            q->AddMessage(RE::CursorMenu::MENU_NAME, RE::UI_MESSAGE_TYPE::kShow, nullptr);
+            Game::QueueMenu(Game::MenuName(Game::Menu::kCursor), true);
         }
-        if (s_focusMenuRegistered && !ui->IsMenuOpen(MagelightFocusMenu::MENU_NAME)) {
+        if (s_focusMenuRegistered && !Game::IsMenuOpen(Game::kFocusMenuName)) {
             MgLog::warn("Magelight: focus menu is not open while UI mode is on — re-showing it");
-            q->AddMessage(MagelightFocusMenu::MENU_NAME, RE::UI_MESSAGE_TYPE::kShow, nullptr);
+            Game::QueueMenu(Game::kFocusMenuName, true);
         }
         // A second cursor over a page (field reports): the game's sprite shown again after it was hidden (a cursor
         // replacer's own script, another mod), or Windows' own cursor over the game. The first few each session.
@@ -12673,7 +12536,7 @@ float4 ps_straight(VSOut i) : SV_Target {
             static int s_windowsShown = 0;
             bool shows = false;
             const void* movie = nullptr;
-            const std::string sprite = DescribeCursorSprite(ui, &shows, &movie);
+            const std::string sprite = DescribeCursorSprite(RE::UI::GetSingleton(), &shows, &movie);
             if (!CursorHiddenInAdvance() && shows && movie && movie == s_hiddenCursorMovie.load() && s_spriteReshown < 5) {
                 ++s_spriteReshown;
                 if (GameCursorSkipped()) {
@@ -13092,21 +12955,13 @@ float4 ps_straight(VSOut i) : SV_Target {
         // engine's own open/close bookkeeping. Queued AFTER a view switch on the
         // same request, so the pause lands on the view that ends up holding.
         GameTask::Post([pause]() {
-            auto* ui = RE::UI::GetSingleton();
-            if (!ui) return;
-            auto menu = ui->GetMenu(MagelightFocusMenu::MENU_NAME);
-            if (!menu) { MgLog::info("Magelight: UI mode pause -> {} (focus menu not open; next show carries it)", pause); return; }
-            using F = RE::UI_MENU_FLAGS;
-            const bool has = menu->menuFlags.all(F::kPausesGame);
-            if (pause && !has) {
-                menu->menuFlags.set(F::kPausesGame);
-                ++ui->numPausesGame;
-            } else if (!pause && has) {
-                DropFreezeWorld(menu.get(), "pause off");   // never a freeze over a running game
-                menu->menuFlags.reset(F::kPausesGame);
-                if (ui->numPausesGame > 0) --ui->numPausesGame;
+            if (!Game::IsMenuOpen(Game::kFocusMenuName)) {
+                MgLog::info("Magelight: UI mode pause -> {} (focus menu not open; next show carries it)", pause);
+                return;
             }
-            MgLog::info("Magelight: UI mode pause -> {} in place (numPausesGame={})", pause, ui->numPausesGame);
+            if (!pause && Game::FocusMenuPauses()) DropFreezeWorld("pause off");   // never a freeze over a running game
+            Game::SetFocusMenuPause(pause);
+            MgLog::info("Magelight: UI mode pause -> {} in place (numPausesGame={})", pause, Game::PauseCount());
             if (pause) ApplyFreezeWorld("pause on");
         });
     }

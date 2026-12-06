@@ -101,6 +101,37 @@ namespace Magelight::Game
 
     /// Starts the menu open/close events (GameHost::OnMenuOpenClose). Main thread, once the UI exists.
     void InstallMenuEvents();
+
+    // ── Magelight's own engine menus (area 7) ────────────────────────────────
+    // The focus menu: open while UI mode is on (kUsesCursor, menu context, the optional pause and world freeze; it
+    // swallows the menu-mode user events and hands Cancel to the host). The overlay ("carrier"): open while an
+    // interactive view is visible, for its PostDisplay (the UI-pass composite); it takes no input. Both load the
+    // blank movie magelightfocus.swf. What they report goes to GameHost::OnFocusMenu* / OnOverlay*.
+
+    inline constexpr const char* kFocusMenuName = "MagelightFocus";
+    inline constexpr const char* kOverlayMenuName = "MagelightOverlay";
+    inline constexpr int kFocusMenuDepth = 10;    // above SA's carrier (0), below the Cursor Menu
+    inline constexpr int kOverlayMenuDepth = 9;   // over the game's menus and HUD, under the focus menu
+
+    enum class OwnMenu : std::uint8_t { kFocus, kOverlay };
+
+    /// Registers the menu with the engine's UI. False when the UI is not there. Main thread.
+    bool RegisterMenu(OwnMenu menu);
+
+    /// Queues a show or hide for a menu by name (ours or the engine's) on the engine's UI message queue.
+    /// False when there is no queue.
+    bool QueueMenu(std::string_view name, bool show);
+
+    /// The open focus menu's pause and world-freeze flags (false when it is not open). Game thread.
+    bool FocusMenuPauses();
+    bool FocusMenuFrozen();
+
+    /// Sets the open focus menu's world-freeze flag. False when the menu is not open. Game thread.
+    bool SetFocusMenuFrozen(bool frozen);
+
+    /// Sets the open focus menu's pause flag in place and moves the engine's pause count by hand to match (the
+    /// close then balances against the flag it sees). False when the menu is not open. Game thread.
+    bool SetFocusMenuPause(bool pause);
 }
 
 // What the engine tells the host: defined in the host (Magelight.cpp), called by the game's implementation.
@@ -108,4 +139,26 @@ namespace Magelight::GameHost
 {
     /// A menu opened or closed. On the thread processing UI messages, not always the main thread.
     void OnMenuOpenClose(std::string_view name, bool opening);
+
+    /// The flags a focus menu opens with: read by its constructor, on show.
+    bool FocusMenuOpensPaused();
+    bool FocusMenuOpensFrozen();
+
+    /// Cancel (Escape, the pad's B) reached the focus menu. It is always handled there.
+    void OnFocusMenuCancel();
+
+    /// A Scaleform character event reached the focus menu (an IME's result, as SimpleIME types it). True: taken.
+    bool OnFocusMenuChar(std::uint32_t code);
+
+    /// The engine sent the focus menu a hide.
+    void OnFocusMenuHide();
+
+    /// The overlay opens with the world freeze's capture skipped (its flag is read by its constructor).
+    bool OverlaySkipsFreezeCapture();
+
+    /// The overlay menu object was built (true) or destroyed (false).
+    void OnOverlayLifetime(bool open);
+
+    /// The overlay's PostDisplay: once a frame while it is open, main thread, the frame's target bound.
+    void OnOverlayPostDisplay();
 }

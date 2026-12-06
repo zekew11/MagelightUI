@@ -4,6 +4,7 @@
 
 #include "Game.h"
 
+#include <cstring>
 #include <unordered_set>
 #include <utility>
 
@@ -201,5 +202,185 @@ namespace Magelight::Game
     void InstallMenuEvents()
     {
         if (auto* ui = RE::UI::GetSingleton()) ui->AddEventSink(MenuSink::GetSingleton());
+    }
+
+    namespace
+    {
+        // Owning a real IMenu is what makes the engine cooperate with an overlay: the engine drives MenuCursor only
+        // while a kUsesCursor menu is topmost, kUsesMenuContext puts input into the menu context, the engine's Cancel
+        // user event lands in ProcessMessage, and kPausesGame is a per-open flag.
+        class FocusMenu final : public RE::IMenu
+        {
+        public:
+            FocusMenu()
+            {
+                using F = RE::UI_MENU_FLAGS;
+                depthPriority = static_cast<std::int8_t>(kFocusMenuDepth);
+                inputContext = RE::UserEvents::INPUT_CONTEXT_ID::kMenuMode;
+                menuFlags.set(F::kUsesCursor, F::kUsesMenuContext, F::kDontHideCursorWhenTopmost,
+                              F::kCustomRendering, F::kAllowSaving);
+                const bool pause = GameHost::FocusMenuOpensPaused();
+                if (pause) menuFlags.set(F::kPausesGame);
+                // The world freeze opens with the pause it depends on, as the Journal's does. Never
+                // kTopmostRenderedMenu: it stops the menus below this one drawing, and the overlay's PostDisplay is
+                // the UI-pass composite (the page would fall back to Present, which frame generation drops).
+                if (pause && GameHost::FocusMenuOpensFrozen()) {
+                    menuFlags.set(F::kFreezeFrameBackground);
+                    MgLog::info("Magelight: world freeze ON (focus menu open)");
+                }
+                if (auto* sm = RE::BSScaleformManager::GetSingleton()) sm->LoadMovie(this, uiMovie, "magelightfocus");
+            }
+
+            static RE::IMenu* Create() { return new FocusMenu(); }
+
+            RE::UI_MESSAGE_RESULTS ProcessMessage(RE::UIMessage& msg) override
+            {
+                if (msg.type == RE::UI_MESSAGE_TYPE::kUserEvent) {
+                    if (auto* d = static_cast<RE::BSUIMessageData*>(msg.data)) {
+                        if (d->fixedStr == "Cancel") {
+                            GameHost::OnFocusMenuCancel();
+                            return RE::UI_MESSAGE_RESULTS::kHandled;
+                        }
+                        // Every other menu-mode user event (Backspace, Enter, arrows, F-keys: the controlmap's 0x10
+                        // group) is the page's business and was already delivered through the window proc. Swallowed
+                        // here so it cannot fall through to whatever engine menu sits beneath (field 2026-09-03: the
+                        // cursor froze right after Backspace).
+                        static std::unordered_set<std::string> s_seen;
+                        const std::string ev = d->fixedStr.c_str() ? d->fixedStr.c_str() : "";
+                        if (s_seen.insert(ev).second)
+                            MgLog::info("Magelight: menu user event '{}' swallowed by the focus menu", ev);
+                        return RE::UI_MESSAGE_RESULTS::kHandled;
+                    }
+                } else if (msg.type == RE::UI_MESSAGE_TYPE::kScaleformEvent) {
+                    // SimpleIME types its IME's result as Scaleform char events (it frees the event after the frame,
+                    // so it is only read here). Scaleform's GFxCharEvent, which CommonLib does not declare: the UTF-16
+                    // unit follows the 4-byte event type.
+                    const auto* d = static_cast<const RE::BSUIScaleformData*>(msg.data);
+                    if (d && d->scaleformEvent && d->scaleformEvent->type == RE::GFxEvent::EventType::kCharEvent) {
+                        std::uint32_t code = 0;
+                        std::memcpy(&code, reinterpret_cast<const std::byte*>(d->scaleformEvent) + sizeof(RE::GFxEvent),
+                                    sizeof(code));
+                        if (GameHost::OnFocusMenuChar(code)) return RE::UI_MESSAGE_RESULTS::kHandled;
+                    }
+                } else if (msg.type == RE::UI_MESSAGE_TYPE::kHide) {
+                    GameHost::OnFocusMenuHide();
+                }
+                return RE::IMenu::ProcessMessage(msg);
+            }
+
+            void PostDisplay() override {}   // kCustomRendering: nothing to draw
+
+            // Skyrim VR object layout (0.17.2): IMenu is 0x30 bytes on SE/AE but 0x40 on VR, which keeps unk30, unk34
+            // and a BSFixedString menuName at 0x38 on every menu; CommonLibSSE-NG's cross-runtime build leaves them out
+            // of the struct. An object allocated at the SE size hands the VR engine garbage past its end (a crash
+            // reading menuName on the first open in the headset, 2026-09-03). On SE they are dead weight.
+            REX::EnumSet<RE::UI_MENU_Unk09, std::uint32_t> vrUnk30{ RE::UI_MENU_Unk09::kNone };   // 30
+            std::byte                                      vrUnk34{ 1 };                          // 34
+            RE::BSFixedString                              vrMenuName{ kFocusMenuName };          // 38
+        };
+        static_assert(sizeof(FocusMenu) == 0x40, "FocusMenu must match the VR IMenu size (0x40)");
+
+        // The carrier: an invisible menu that exists for its PostDisplay. It takes no input: user events and
+        // Scaleform events (the mouse and the keys a menu's movie reads) pass on to the menus below it.
+        class OverlayMenu final : public RE::IMenu
+        {
+        public:
+            OverlayMenu()
+            {
+                using F = RE::UI_MENU_FLAGS;
+                depthPriority = static_cast<std::int8_t>(kOverlayMenuDepth);
+                // kAssignCursorToRenderer, as the HUD has: when a menu closes, the engine keeps or hides the cursor by
+                // the topmost menu without it, and this menu (no kUsesCursor) would hide the cursor of the Journal or
+                // the Inventory under it.
+                menuFlags.set(F::kAllowSaving, F::kAssignCursorToRenderer);
+                // Out of the capture the world freeze shows as its background, or a translucent page would show its
+                // own stale copy under itself.
+                if (GameHost::OverlaySkipsFreezeCapture()) menuFlags.set(F::kSkipRenderDuringFreezeFrameScreenshot);
+                if (auto* sm = RE::BSScaleformManager::GetSingleton()) sm->LoadMovie(this, uiMovie, "magelightfocus");
+                GameHost::OnOverlayLifetime(true);
+            }
+
+            ~OverlayMenu() override { GameHost::OnOverlayLifetime(false); }
+
+            static RE::IMenu* Create() { return new OverlayMenu(); }
+
+            RE::UI_MESSAGE_RESULTS ProcessMessage(RE::UIMessage& msg) override
+            {
+                // IMenu::ProcessMessage feeds a Scaleform event to this menu's own movie and answers handled, which
+                // would take the mouse and keys from every menu under it (the Tween, Stats and Level Up menus).
+                if (msg.type == RE::UI_MESSAGE_TYPE::kUserEvent || msg.type == RE::UI_MESSAGE_TYPE::kScaleformEvent)
+                    return RE::UI_MESSAGE_RESULTS::kPassOn;
+                return RE::IMenu::ProcessMessage(msg);
+            }
+
+            void PostDisplay() override { GameHost::OnOverlayPostDisplay(); }
+
+            // VR object layout: see FocusMenu.
+            REX::EnumSet<RE::UI_MENU_Unk09, std::uint32_t> vrUnk30{ RE::UI_MENU_Unk09::kNone };   // 30
+            std::byte                                      vrUnk34{ 1 };                          // 34
+            RE::BSFixedString                              vrMenuName{ kOverlayMenuName };        // 38
+        };
+        static_assert(sizeof(OverlayMenu) == 0x40, "OverlayMenu must match the VR IMenu size (0x40)");
+
+        RE::GPtr<RE::IMenu> LiveFocusMenu()
+        {
+            auto* ui = RE::UI::GetSingleton();
+            return ui ? ui->GetMenu(kFocusMenuName) : RE::GPtr<RE::IMenu>{};
+        }
+    }
+
+    bool RegisterMenu(OwnMenu menu)
+    {
+        auto* ui = RE::UI::GetSingleton();
+        if (!ui) return false;
+        if (menu == OwnMenu::kFocus) ui->Register(kFocusMenuName, FocusMenu::Create);
+        else ui->Register(kOverlayMenuName, OverlayMenu::Create);
+        return true;
+    }
+
+    bool QueueMenu(std::string_view name, bool show)
+    {
+        auto* q = RE::UIMessageQueue::GetSingleton();
+        if (!q) return false;
+        q->AddMessage(name, show ? RE::UI_MESSAGE_TYPE::kShow : RE::UI_MESSAGE_TYPE::kHide, nullptr);
+        return true;
+    }
+
+    bool FocusMenuPauses()
+    {
+        const auto m = LiveFocusMenu();
+        return m && m->menuFlags.all(RE::UI_MENU_FLAGS::kPausesGame);
+    }
+
+    bool FocusMenuFrozen()
+    {
+        const auto m = LiveFocusMenu();
+        return m && m->menuFlags.all(RE::UI_MENU_FLAGS::kFreezeFrameBackground);
+    }
+
+    bool SetFocusMenuFrozen(bool frozen)
+    {
+        const auto m = LiveFocusMenu();
+        if (!m) return false;
+        if (frozen) m->menuFlags.set(RE::UI_MENU_FLAGS::kFreezeFrameBackground);
+        else m->menuFlags.reset(RE::UI_MENU_FLAGS::kFreezeFrameBackground);
+        return true;
+    }
+
+    bool SetFocusMenuPause(bool pause)
+    {
+        auto* ui = RE::UI::GetSingleton();
+        const auto m = LiveFocusMenu();
+        if (!ui || !m) return false;
+        using F = RE::UI_MENU_FLAGS;
+        const bool has = m->menuFlags.all(F::kPausesGame);
+        if (pause && !has) {
+            m->menuFlags.set(F::kPausesGame);
+            ++ui->numPausesGame;
+        } else if (!pause && has) {
+            m->menuFlags.reset(F::kPausesGame);
+            if (ui->numPausesGame > 0) --ui->numPausesGame;
+        }
+        return true;
     }
 }
