@@ -44,7 +44,15 @@ In game and working (runs of 2026-12-05):
   mute keeps from the game, as it should); `ForceExitUIMode` at the load boundary and the load's own layer reset
   (0.5) cover it. Another mod's layer was checked in 0.5, not again here.
 
-Left in Phase 3: pause / freeze, and other
+- **Pause and freeze:** `PauseCount` reads `UI +0x1E0`; the open focus menu's pause and freeze flags change in
+  place with their UI counts (`+0x1E0`, `+0x1EC`) moved by hand. A manifest view's `freezeWorld` (new, documented in
+  MANIFEST.md, shared with Skyrim) calls `SetViewFreezeWorld`. Run 2026-12-05 with the deployed Badge manifest edited
+  (F7 `hotkeyPause` + `freezeWorld`, Home `hotkeyPause`; the repo's manifest is unchanged): pause alone stops the
+  world, the freeze shows a blurred still frame, the exit drops the freeze in place (count 1 -> 0) before the menu
+  closes, five open/close cycles, no hang. Not exercised: a pause changed in place on an open page (no caller on
+  Fallout 4 until the Papyrus tier or a test plugin).
+
+Left in Phase 3: other
 menus over a page (Pip-Boy, terminal, console, the cursor pin); the post-exit key trace in `GameFO4.cpp`
 (`TraceAfterUnmute`) can go once 3c is done. `views/config` (the React example) needs Node.js, which is not
 installed here.
@@ -207,7 +215,7 @@ Carried into Phase 3 and later (not part of Phase 2's exit):
 
 ## Deployed right now
 
-The Phase 3 build (commit `2ba3992`, built with `build.ps1 -Examples`) is in the MO2 mod "Magelight FO4 Spikes":
+The Phase 3 build (commit `5ae8789`, built with `build.ps1 -Examples`) is in the MO2 mod "Magelight FO4 Spikes":
 `F4SE\`, `Interface\` and `Magelight\` (the example manifest mods) are deployed.
 `F4SE\Plugins\Magelight\Magelight.json` in that mod is `{ "demoViews": true }` (the runtime-dir fallback, used
 because there is no `My Games\Fallout4\F4SE\Magelight.json`; keep test settings in the mod, not the Documents
