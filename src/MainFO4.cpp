@@ -19,6 +19,7 @@
 #include <format>
 #include <mutex>
 #include <stdexcept>
+#include <string>
 
 #include "Game.h"
 #include "Magelight.h"
@@ -94,7 +95,26 @@ static void InitializeLogging()
 
 static DWORD s_mainThread = 0;   // F4SE's plugin-load thread: the game's main thread (docs/FO4_RESEARCH.md 0.2)
 
-static void HandleF4SEMessage(std::uint32_t type, bool data)
+// A world-ready held because the Main Menu was still open when its kPostLoadGame / kNewGame was handled (the pair F4SE
+// sends at the main menu right after kGameDataReady, with no load: the 2026-12-05 run, where it drew the badge over
+// the Main Menu). A kPreLoadGame drops it: that load's own kPostLoadGame decides. Main thread only.
+static bool s_readyHeld = false;
+
+static void PollHeldWorldReady()
+{
+    if (!s_readyHeld) return;
+    if (Magelight::Game::IsMenuOpen(Magelight::Game::Menu::kMain) ||
+        Magelight::Game::IsMenuOpen(Magelight::Game::Menu::kLoading)) {
+        Magelight::Game::AddTask(PollHeldWorldReady);   // again next frame
+        return;
+    }
+    s_readyHeld = false;
+    MgLog::info("Magelight: the Main Menu has closed; the held world-ready goes ahead");
+    Magelight::NotifyWorldReady();
+    Magelight::ShowVersionGateIfNeeded();
+}
+
+static void HandleF4SEMessage(std::uint32_t type, bool data, const std::string& saveName)
 {
     // The main thread: a load-boundary exit's posts go through the pump (MagelightGameTask.h).
     Magelight::GameTask::Scope pumpScope;
@@ -112,12 +132,28 @@ static void HandleF4SEMessage(std::uint32_t type, bool data)
         Magelight::RegisterInputSink();
         break;
     case F4SE::MessagingInterface::kPreLoadGame:
+        MgLog::info("Magelight: kPreLoadGame ('{}')", saveName);
+        s_readyHeld = false;
         // Never carry UI mode (suspended controls, cursor menu) across a load.
         Magelight::ForceExitUIMode();
         break;
     case F4SE::MessagingInterface::kPostLoadGame:
     case F4SE::MessagingInterface::kNewGame:
         Magelight::ForceExitUIMode();
+        if (type == F4SE::MessagingInterface::kPostLoadGame) {
+            MgLog::info("Magelight: kPostLoadGame (success {})", data);
+            if (!data) break;   // a load that failed leaves the game where it was
+        }
+        if (Magelight::Game::IsMenuOpen(Magelight::Game::Menu::kMain)) {
+            // No world under the Main Menu: hold the ready until it closes (PollHeldWorldReady).
+            MgLog::info("Magelight: message {} with the Main Menu open - world-ready held until it closes", type);
+            if (!s_readyHeld) {
+                s_readyHeld = true;
+                Magelight::Game::AddTask(PollHeldWorldReady);
+            }
+            break;
+        }
+        s_readyHeld = false;
         Magelight::NotifyWorldReady();
         Magelight::ShowVersionGateIfNeeded();
         break;
@@ -131,14 +167,20 @@ static void HandleF4SEMessage(std::uint32_t type, bool data)
 // The host's handlers expect the main thread (invariants 1 and 2), so those are run there through F4SE's task queue,
 // once the main thread is back in its frame loop: after the load, for kPreLoadGame too (no UI mode exists to exit
 // before Phase 3, which must decide whether the pre-load exit can wait).
+// What a message carries is copied before it is deferred: kGameDataReady's and kPostLoadGame's bool ride in the
+// pointer itself (F4SE passes (void*)value), kPreLoadGame's data is the save's name, which may not outlive the call.
 static void OnF4SEMessage(F4SE::MessagingInterface::Message* msg)
 {
     if (!msg) return;
     const std::uint32_t type = msg->type;
-    const bool data = msg->data != nullptr;   // kGameDataReady's bool rides in the pointer itself
+    const bool data = msg->data != nullptr;
+    std::string saveName;
+    if (type == F4SE::MessagingInterface::kPreLoadGame && msg->data && msg->dataLen) {
+        saveName.assign(static_cast<const char*>(msg->data), strnlen(static_cast<const char*>(msg->data), msg->dataLen));
+    }
     const DWORD from = GetCurrentThreadId();
     if (from == s_mainThread) {
-        HandleF4SEMessage(type, data);
+        HandleF4SEMessage(type, data, saveName);
         return;
     }
     switch (type) {
@@ -152,11 +194,11 @@ static void OnF4SEMessage(F4SE::MessagingInterface::Message* msg)
         return;
     }
     MgLog::info("Magelight: F4SE message {} came on thread {}; handled on the main thread", type, from);
-    if (!Magelight::Game::AddTask([type, data] {
+    if (!Magelight::Game::AddTask([type, data, saveName] {
             if (GetCurrentThreadId() != s_mainThread)
                 MgLog::error("Magelight: F4SE's task for message {} ran on thread {}, not the main thread", type,
                     GetCurrentThreadId());
-            HandleF4SEMessage(type, data);
+            HandleF4SEMessage(type, data, saveName);
         })) {
         MgLog::error("Magelight: no F4SE task queue; message {} dropped", type);
     }

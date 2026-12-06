@@ -1,7 +1,7 @@
 // The game seam over CommonLibF4 (src/Game.h, docs/FO4_SEAM.md): Fallout 4 AE 1.11.x (PortingPlan.md D1).
 //
-// Real so far: the task queue and the runtime facts (Phase 1); the renderer's swapchain and device and the menu stack
-// (Phase 2). Everything else answers "not available" and says once in the log which phase brings it.
+// Real so far: the task queue and the runtime facts (Phase 1); the renderer's swapchain and device, the menu stack and
+// the menu open/close events (Phase 2). Everything else answers "not available" and says once in the log which phase brings it.
 //
 // Rules for what comes (PortingPlan.md section 2.2): every engine address the host uses is listed in kIds below with
 // its AE id, its NG id where known and where it came from (the address library, our disassembly, an MIT source:
@@ -13,7 +13,9 @@
 
 #include <atomic>
 #include <climits>
+#include <cstdio>
 #include <cstring>
+#include <initializer_list>
 #include <utility>
 
 #include <d3d11.h>
@@ -33,7 +35,7 @@ namespace Magelight::Game
             static constexpr const char* kWhat[] = {
                 "the engine's framebuffer target (the UI-pass composite): Phase 8",
                 "HUD messages: Phase 7",
-                "the engine menus' events and Magelight's own menus: Phase 3",
+                "Magelight's own engine menus: Phase 3",
                 "the engine's end-of-frame hook: Phase 8",
                 "the game controls and the text-entry count: Phase 3 / 4",
                 "the game's cursor: Phase 3",
@@ -54,6 +56,22 @@ namespace Magelight::Game
         constexpr std::size_t kRdWindow0SwapChain = 0x58 + 0x18;   // renderWindow[0].swapChain, 0.2
         constexpr std::size_t kUiMenuStack = 0x190;          // UI::menuStack, BSTArray<Ptr<IMenu>>: data +0, size +0x10, 0.2
         constexpr std::uint32_t kMaxMenus = 32;              // more than this is a wrong read, not a menu stack
+
+        // The menu open/close events (Phase 2, pulled forward from Phase 3: s_mainMenuOpen needs them). UI's
+        // BSTEventSource<MenuOpenCloseEvent> base is at +0x18 (alandtse's layout, MIT; the menu stack at +0x190 of the
+        // same layout is checked on AE): BSSpinLock +0 (owning thread, count), BSTArray sinks +0x08, pending registers
+        // +0x20, pending unregisters +0x38 (each data +0, capacity +8, size +0x10), notifying (int8) +0x50.
+        // MenuOpenCloseEvent: BSFixedString menuName +0, bool opening +8. A BSStringPool entry: flags (uint16) +8,
+        // kShallow 1 << 14 (then +0x10 is the entry it points to), kWide 1 << 15; its characters follow it at +0x18.
+        constexpr std::size_t kUiMenuOpenCloseSource = 0x18;
+        constexpr std::size_t kEsSinks = 0x08, kEsPendingRegisters = 0x20, kEsNotifying = 0x50;
+        constexpr std::uint32_t kMaxSinks = 1024;            // more than this is a wrong read, not a sink list
+        // The game heap, for growing the sink array (the engine frees and grows it with the same heap): MemoryManager's
+        // getter (AE 4471522, 0.7 patch 0003), Allocate(mgr, size, alignment, alignmentRequired) 2267872 and
+        // Deallocate(mgr, mem, alignmentRequired) 2267874 (NG ids the AE bin keeps; 0.7). Prologues: id_check.py.
+        constexpr std::uint64_t kMemoryManagerGetId = 4471522;
+        constexpr std::uint64_t kMemAllocateId = 2267872;
+        constexpr std::uint64_t kMemDeallocateId = 2267874;
 
         // The address of an id's slot, or 0 (logged once per id).
         std::uintptr_t Resolve(const char* what, std::uint64_t id) noexcept
@@ -166,6 +184,239 @@ namespace Magelight::Game
             }
             return true;
         }
+
+        // ── The menu open/close events ──
+
+        // The code at an id, checked against its first bytes; 0 (logged) when either fails.
+        std::uintptr_t ResolveCode(const char* what, std::uint64_t id, std::initializer_list<std::uint8_t> prologue) noexcept
+        {
+            const std::uintptr_t at = Resolve(what, id);
+            if (!at) return 0;
+            std::size_t i = 0;
+            for (const std::uint8_t b : prologue) {
+                if (reinterpret_cast<const std::uint8_t*>(at)[i] != b) {
+                    try {
+                        MgLog::error("Magelight: Fallout 4 seam: {} (id {}) does not start as expected (byte {}) - off", what, id, i);
+                    } catch (...) {}
+                    return 0;
+                }
+                ++i;
+            }
+            return at;
+        }
+
+        using MemGet_t = void* (*)();
+        using MemAllocate_t = void* (*)(void* mgr, std::size_t size, std::uint32_t alignment, bool alignmentRequired);
+        using MemDeallocate_t = void (*)(void* mgr, void* mem, bool alignmentRequired);
+
+        struct GameHeap
+        {
+            MemGet_t get = nullptr;
+            MemAllocate_t allocate = nullptr;
+            MemDeallocate_t deallocate = nullptr;
+        };
+
+        const GameHeap& Heap() noexcept
+        {
+            static const GameHeap s_heap = [] {
+                GameHeap h;
+                h.get = reinterpret_cast<MemGet_t>(ResolveCode("MemoryManager::GetSingleton", kMemoryManagerGetId,
+                    { 0x40, 0x53, 0x48, 0x83, 0xEC, 0x20 }));
+                h.allocate = reinterpret_cast<MemAllocate_t>(ResolveCode("MemoryManager::Allocate", kMemAllocateId,
+                    { 0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x6C, 0x24, 0x18 }));
+                h.deallocate = reinterpret_cast<MemDeallocate_t>(ResolveCode("MemoryManager::Deallocate", kMemDeallocateId,
+                    { 0x48, 0x85, 0xD2, 0x0F, 0x84 }));
+                if (!h.get || !h.allocate || !h.deallocate) h = {};
+                return h;
+            }();
+            return s_heap;
+        }
+
+        // The engine's BSSpinLock, taken as its own inline code does (the count from 0 to 1, then the owner; the owner
+        // may take it again). Never held across anything but the reads and writes of one sink list.
+        struct SpinLockRaw
+        {
+            volatile std::uint32_t owner;
+            volatile std::uint32_t count;
+        };
+
+        void LockEngineSpin(SpinLockRaw* lock) noexcept
+        {
+            const DWORD me = GetCurrentThreadId();
+            if (lock->owner == me) {
+                InterlockedIncrement(reinterpret_cast<volatile LONG*>(&lock->count));
+                return;
+            }
+            for (std::uint32_t spins = 0;; ++spins) {
+                if (InterlockedCompareExchange(reinterpret_cast<volatile LONG*>(&lock->count), 1, 0) == 0) {
+                    lock->owner = me;
+                    return;
+                }
+                if (spins < 10000) YieldProcessor(); else Sleep(spins < 20000 ? 0 : 1);
+            }
+        }
+
+        void UnlockEngineSpin(SpinLockRaw* lock) noexcept
+        {
+            if (lock->count == 1) {
+                lock->owner = 0;
+                InterlockedCompareExchange(reinterpret_cast<volatile LONG*>(&lock->count), 0, 1);
+            } else {
+                InterlockedDecrement(reinterpret_cast<volatile LONG*>(&lock->count));
+            }
+        }
+
+        struct SinkArrayRaw
+        {
+            void** data;
+            std::uint32_t capacity;
+            std::uint32_t pad0C;
+            std::uint32_t size;
+            std::uint32_t pad14;
+        };
+
+        bool SaneSinkArray(const SinkArrayRaw& a) noexcept
+        {
+            return a.size <= a.capacity && a.capacity <= kMaxSinks && (a.capacity == 0 || a.data);
+        }
+
+        // Appends p to a sink array, growing it on the game heap as BSTArray does (capacity doubled, at least 4).
+        bool AppendSink(SinkArrayRaw* a, void* p) noexcept
+        {
+            for (std::uint32_t i = 0; i < a->size; ++i)
+                if (a->data[i] == p) return true;
+            if (a->size == a->capacity) {
+                const GameHeap& heap = Heap();
+                void* mgr = heap.get ? heap.get() : nullptr;
+                if (!mgr) return false;
+                const std::uint32_t cap = a->capacity ? a->capacity * 2 : 4;
+                auto** grown = static_cast<void**>(heap.allocate(mgr, cap * sizeof(void*), 0, false));
+                if (!grown) return false;
+                if (a->size) std::memcpy(grown, a->data, a->size * sizeof(void*));
+                void** old = a->data;
+                a->data = grown;
+                a->capacity = cap;
+                if (old) heap.deallocate(mgr, old, false);
+            }
+            a->data[a->size++] = p;
+            return true;
+        }
+
+        // A string pool entry's characters, copied (empty for a wide or unreadable one).
+        void ReadFixedString(std::uintptr_t entry, char* out, std::size_t size) noexcept
+        {
+            out[0] = '\0';
+            __try {
+                for (int hops = 0; entry && hops < 8; ++hops) {
+                    const auto flags = *reinterpret_cast<const std::uint16_t*>(entry + 0x08);
+                    if (!(flags & (1u << 14))) break;
+                    entry = *reinterpret_cast<const std::uintptr_t*>(entry + 0x10);
+                }
+                if (!entry || (*reinterpret_cast<const std::uint16_t*>(entry + 0x08) & (1u << 15))) return;
+                const char* s = reinterpret_cast<const char*>(entry + 0x18);
+                std::size_t i = 0;
+                for (; i + 1 < size && s[i]; ++i) out[i] = s[i];
+                out[i] = '\0';
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                out[0] = '\0';
+            }
+        }
+
+        // Our sink: the engine calls slot 1, ProcessEvent(const MenuOpenCloseEvent&, BSTEventSource*), and expects
+        // BSEventNotifyControl (0 = continue). Slot 0 is the destructor, as in BSTEventSink. Never freed: the engine
+        // keeps the pointer to the end of the process.
+        struct MenuEventSink
+        {
+            virtual ~MenuEventSink() = default;
+            virtual std::uint32_t ProcessEvent(const void* event, void* source);
+        };
+
+        bool ReadMenuEvent(const void* event, char* name, std::size_t size, bool& opening) noexcept
+        {
+            name[0] = '\0';
+            __try {
+                const auto base = reinterpret_cast<std::uintptr_t>(event);
+                const auto entry = *reinterpret_cast<const std::uintptr_t*>(base);
+                opening = *reinterpret_cast<const bool*>(base + 0x08);
+                ReadFixedString(entry, name, size);
+                return name[0] != '\0';
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                return false;
+            }
+        }
+
+        std::uint32_t MenuEventSink::ProcessEvent(const void* event, void*)
+        {
+            char name[64];
+            bool opening = false;
+            if (event && ReadMenuEvent(event, name, sizeof(name), opening)) {
+                try {
+                    GameHost::OnMenuOpenClose(name, opening);
+                } catch (...) {}
+            }
+            return 0;
+        }
+
+        // Registers the sink under the source's lock: into the sink list, or the pending list while the source is
+        // notifying (it moves those into the list at its next event), as BSTEventSource::RegisterSink does.
+        enum class SinkResult : std::uint8_t { kAdded, kNoUi, kBadLayout, kNoHeap, kFault };
+
+        SinkResult AddMenuSink(std::uintptr_t source, void* sink, std::uint32_t& sinksBefore) noexcept
+        {
+            bool locked = false;
+            auto* lock = reinterpret_cast<SpinLockRaw*>(source);
+            __try {
+                auto* sinks = reinterpret_cast<SinkArrayRaw*>(source + kEsSinks);
+                auto* pending = reinterpret_cast<SinkArrayRaw*>(source + kEsPendingRegisters);
+                const auto notifying = *reinterpret_cast<const std::int8_t*>(source + kEsNotifying);
+                if (lock->count > 64 || !SaneSinkArray(*sinks) || !SaneSinkArray(*pending) || notifying < 0 || notifying > 16)
+                    return SinkResult::kBadLayout;
+                LockEngineSpin(lock);
+                locked = true;
+                sinksBefore = sinks->size;
+                const bool ok = AppendSink(*reinterpret_cast<volatile std::int8_t*>(source + kEsNotifying) ? pending : sinks, sink);
+                locked = false;
+                UnlockEngineSpin(lock);
+                return ok ? SinkResult::kAdded : SinkResult::kNoHeap;
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                if (locked) UnlockEngineSpin(lock);   // never leave the engine's lock held
+                return SinkResult::kFault;
+            }
+        }
+
+        // The classes of the sinks already registered, for the log: the engine's menus and other mods' sinks, which
+        // shows the layout read is the sink list. Each entry is a BSTEventSink subobject, so its RTTI names the class.
+        bool ReadSinkArray(std::uintptr_t at, SinkArrayRaw& out) noexcept
+        {
+            __try {
+                out = *reinterpret_cast<const SinkArrayRaw*>(at);
+                return true;
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                return false;
+            }
+        }
+
+        void LogMenuSinkClasses(std::uintptr_t source) noexcept
+        {
+            SinkArrayRaw a{};
+            if (!ReadSinkArray(source + kEsSinks, a) || !SaneSinkArray(a)) return;
+            char line[512];
+            std::size_t used = 0;
+            line[0] = '\0';
+            const std::uint32_t shown = a.size < 8 ? a.size : 8;
+            for (std::uint32_t i = 0; i < shown; ++i) {
+                std::uintptr_t sink = 0;
+                char name[64];
+                if (!ReadPtr(reinterpret_cast<std::uintptr_t>(a.data + i), sink) || !sink || !RttiName(sink, name, sizeof(name)))
+                    { name[0] = '?'; name[1] = 0; }
+                const int n = std::snprintf(line + used, sizeof(line) - used, "%s%s", i ? ", " : "", name);
+                if (n < 0 || used + n >= sizeof(line)) break;
+                used += n;
+            }
+            try {
+                MgLog::info("Magelight: menu events - {} sink(s) were registered ({}{})", a.size, line, a.size > shown ? ", ..." : "");
+            } catch (...) {}
+        }
     }
 
     // ── Tasks ───────────────────────────────────────────────────────────────
@@ -257,7 +508,46 @@ namespace Magelight::Game
         return out;
     }
     void NoteMenuOnce(std::string_view) {}
-    void InstallMenuEvents() { NotYet(Later::kMenus); }   // the open/close events; the stack is read above
+
+    // The menu open/close events: our sink on UI's event source (see kUiMenuOpenCloseSource). Called at kInputLoaded
+    // and kGameDataReady (RegisterInputSink); it registers once, as soon as the UI exists. The menus already open
+    // then (the Main Menu, at kGameDataReady) are reported as opening from the stack, after the sink is in, so an
+    // event for one of them that comes meanwhile only repeats what the host is told.
+    void InstallMenuEvents()
+    {
+        static std::atomic<bool> s_done{ false };
+        if (s_done.load()) return;
+        const std::uintptr_t ui = Singleton(UiSlot());
+        if (!ui) {
+            MgLog::info("Magelight: menu events - no UI yet; registering at the next chance");
+            return;
+        }
+        s_done.store(true);
+        const std::uintptr_t source = ui + kUiMenuOpenCloseSource;
+        LogMenuSinkClasses(source);
+        static MenuEventSink* const s_sink = new MenuEventSink();   // never freed (see MenuEventSink)
+        std::uint32_t before = 0;
+        switch (AddMenuSink(source, s_sink, before)) {
+        case SinkResult::kAdded:
+            MgLog::info("Magelight: menu events - sink registered on UI +0x{:X} after {} other(s)", kUiMenuOpenCloseSource, before);
+            break;
+        case SinkResult::kBadLayout:
+            MgLog::error("Magelight: menu events - UI +0x{:X} does not read as an event source; menu events off", kUiMenuOpenCloseSource);
+            return;
+        case SinkResult::kNoHeap:
+            MgLog::error("Magelight: menu events - the game heap could not grow the sink list; menu events off");
+            return;
+        default:
+            MgLog::error("Magelight: menu events - fault registering the sink; menu events off");
+            return;
+        }
+        MenuNames stack;
+        if (!ReadMenuStack(stack)) return;
+        for (std::uint32_t i = 0; i < stack.count; ++i) {
+            MgLog::info("Magelight: menu events - '{}' was already open", stack.name[i]);
+            GameHost::OnMenuOpenClose(stack.name[i], true);
+        }
+    }
 
     // ── Magelight's own engine menus (Phase 3: the game's IMenu with copied vtables, an AS3 movie; 0.4) ──────
 
