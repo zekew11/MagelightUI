@@ -17,6 +17,9 @@
 #         lookup returning nullopt, so the seam can turn a feature off instead of failing.
 #   0002  1.11.x classifies as NG (by build alone 1.11.137 / 1.11.159 read as Old-Gen),
 #         Module::IsAE(), and the RUNTIME_1_11_* constants (RUNTIME_LATEST = 1.11.240).
+#   0003  MemoryManager::GetSingleton on AE: the NG id 2193197 is not in the AE bin, so every
+#         RE::malloc (each game-heap `new`, a Papyrus NativeFunction's included) failed; AE uses
+#         4471522 (powerof3/CommonLibF4, MIT, as the hint; disassembled in Phase 0.7).
 
 vcpkg_check_linkage(ONLY_STATIC_LIBRARY)
 
@@ -29,6 +32,7 @@ vcpkg_from_github(
     PATCHES
         0001-exact-match-id-lookup.patch
         0002-ae-runtime.patch
+        0003-ae-memory-manager.patch
 )
 
 vcpkg_cmake_configure(

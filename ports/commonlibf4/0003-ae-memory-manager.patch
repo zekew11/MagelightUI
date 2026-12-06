@@ -1,0 +1,14 @@
+diff --git a/CommonLibF4/include/RE/Bethesda/MemoryManager.h b/CommonLibF4/include/RE/Bethesda/MemoryManager.h
+index 71db6a0..c8f1671 100644
+--- a/CommonLibF4/include/RE/Bethesda/MemoryManager.h
++++ b/CommonLibF4/include/RE/Bethesda/MemoryManager.h
+@@ -197,7 +197,8 @@ namespace RE
+ 		[[nodiscard]] static MemoryManager& GetSingleton()
+ 		{
+ 			using func_t = decltype(&MemoryManager::GetSingleton);
+-			const REL::Relocation<func_t> func{ REL::RelocationID(343176, 2193197) };
++			// MG: AE (1.11.x) has no NG id 2193197; its getter is 4471522 (checked in 0.7: the function-local static at id 4807654).
++			const REL::Relocation<func_t> func{ REL::Module::IsAE() ? REL::ID(4471522) : static_cast<REL::ID>(REL::RelocationID(343176, 2193197)) };
+ 			return func();
+ 		}
+ 
