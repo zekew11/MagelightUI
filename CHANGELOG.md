@@ -73,6 +73,45 @@ The **"added in"** column is the version to put in `minHost` (manifest) /
 | 0.11.0 | — | Sessions / manifest docs |
 | 0.10.0 | — | API v4 (`MagelightApi4`): per-mod registration, texture images, UI mode, events |
 
+## 1.10.0.0-fo4 - Unreleased (the `fo4-port` branch)
+
+The first Fallout 4 build: upstream 1.10.0 as an F4SE plugin for Fallout 4 Anniversary 1.11.x, flat only. Its
+version has a fourth number, which counts Fallout 4 builds on the upstream version the first three name;
+`hostVersionNumber` and `minHost` read the first three, so a mod gates on upstream features as on Skyrim. The
+porting plan is PortingPlan.md; what has been run in game is in docs/TROUBLESHOOTING.md.
+
+### What players notice
+
+- **Pages over Fallout 4.** Manifest mods, HUD widgets and panels draw over the game, at the main menu and on
+  loading screens. UI mode takes the mouse and keyboard, turns off movement, look, attacks, the Pip-Boy and VATS
+  for as long as the page holds them, and gives back only what it turned off. Hotkeys do not open over the
+  Pip-Boy, terminals, containers, the console or other menus that take input.
+- **The world can pause or freeze behind a page**, as on Skyrim (`hotkeyPause`, `freezeWorld`).
+- Tested with ENB, ReShade, upscalers, frame generation and overlays: **not yet** (docs/TROUBLESHOOTING.md lists
+  each as untested). No gamepad support yet, and no Fallout 4 VR.
+
+### For mod authors
+
+- The C API, manifests and pages are the same. The DLL is `Magelight.dll` under `F4SE\Plugins`, the export is
+  `Magelight_RequestApi`, and mods live in `Data\Magelight\<ModId>\`.
+- **Papyrus:** `Magelight.psc` compiles with Fallout 4's compiler. Host events reach scripts through F4SE's
+  external events: `RegisterForExternalEvent("Magelight_<Event>", "OnMyEvent")`, a callback taking exactly
+  `(string strArg, int view)`. The registrations live in F4SE's cosave. Example: `examples/Magelight.ScriptDemo`
+  (a light plugin with a start-game quest). See docs/PAPYRUS.md.
+- **Game tasks** (`PostGameTask`, GameThread events) always run on the main thread: F4SE drains its queue on job
+  threads too, so the host holds a task that lands elsewhere for the main thread's next frame. A task must never
+  post itself again (the API header's Fallout 4 note).
+- `Magelight.json`'s `"composite"` (`auto`, `ui`, `engine`, `present`) works on Fallout 4; `engine` draws at
+  `BSGraphics::Renderer::Present`.
+
+### How it works
+
+- Every engine call goes through a game seam (`src/Game.h`, `src/GameFO4.cpp`, docs/FO4_SEAM.md), each address
+  by its Address Library id with a check of its first bytes. CommonLibF4 (alandtse's, MIT) supplies F4SE and REL.
+- The focus and overlay menus are the game's own IMenu over a generated ActionScript 3 movie; the controls are one
+  input-enable layer of Magelight's; the keyboard is muted at `BSPCKeyboardDevice::Poll` while a page has it.
+- The page thread, the page fiber and pages on the game's stack all pass the in-game stack and load kits.
+
 ## 1.10.0 - Unreleased
 
 ### What players notice
