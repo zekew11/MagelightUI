@@ -509,9 +509,13 @@ read with `spikes/fo4/tools/pdb_publics.py`):
 the console, a quick save and load, the VM's DispatchMethodCall found at slot 0x2E and 28 natives bound. No fault, no
 error but ReactConfig's known missing page, and no stall report at either load (1.10.0.1's fix; NG showed no
 load-start gap anyway). Log: scratchpad `ng/Magelight-ng1.log`.
-Not yet on NG: Papyrus events through F4SE 0.7.2's external events (MagelightScriptDemo.esp was not enabled in the NG
-profile), MgLoadTest, the composite modes, engine mode's Present hook. Not yet re-run on AE since the RuntimeId
-change.
+Second NG run (`"composite": "engine"`, MagelightScriptDemo.esp enabled): engine mode hooked
+`BSGraphics::Renderer::Present` at NG +0x16fd270 and drew from it all session (about 0.04 ms a frame); the script
+demo's four external events were each delivered to its one registered script through F4SE 0.7.2 (ViewDomReady,
+JS_mlDemoSend, UIModeExited, JSResult), with the notifications the user saw. AE re-run on 1.10.0.2 (F4SE 0.7.9):
+MgStackTest 16 of 16, the panel, three loads with no stall report (1.10.0.1's fix; 8 of 16 loads reported before).
+No fault and no new warning in any of them. Logs: scratchpad `ng/Magelight-ng2.log`, `Magelight-ae-1.10.0.2.log`.
+Not yet on NG: MgLoadTest, the "ui" and "auto" composites, a soak.
 
 ## Open items carried forward
 
