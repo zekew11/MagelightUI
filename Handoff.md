@@ -14,7 +14,23 @@ script over an open page, which cannot be made by hand while the keyboard is mut
 **Phase 4 (keyboard, text and IME) is done** (2026-12-06), with the Japanese IME not run (no IME installed; the
 user chose to skip it). See "Phase 4 (done)" below. **Phase 5 (gamepad) is deferred**: the user has no controller,
 spike 0.3 never ran one, and the pad stage sees every pad event, so it waits for a real XInput pad rather than
-being ported blind. Next: Phase 6 (main-menu and loading-screen pages).
+being ported blind. **Phase 6 (main-menu and loading-screen pages) is done** (2026-12-06); see "Phase 6 (done)" below. Next: Phase 7
+(Papyrus, manifest, sounds and messages).
+
+### Phase 6 (done 2026-12-06)
+
+- No host change was needed for the pages: the rules key on thread identity and the menu events. Run with the deployed
+  Badge manifest edited (F7 panel `mainMenu`, F6 badge `loadingScreen`; the repo's is unchanged), page thread on:
+  the badge stays off the main menu; F7 opens, types and closes over the main menu; the badge draws on the loading
+  screen from the loading thread ("the loading screen (thread N) draws 1 loading-screen view(s)") and stays after;
+  New Game's first load shows no badge until the intro (no LoadingMenu there, 0.2). With `pageThread` false both
+  are refused ("needs the page thread: it stays off this session"), F7 does not open at the main menu, the badge does
+  not draw on the loading screen.
+- **Found and fixed:** F4SE drains its task queue on other threads (kPre/PostLoadGame in a quick load, and the
+  host's own posts in play, which is why "UI mode ON" logged on job threads in earlier runs). `Game::AddTask` holds
+  a task that runs off the main thread and `Game::RunHeldTasks` runs it at the next main-thread frame (CLAUDE.md
+  invariant 2). Run with it: quickload, then F7 open, type and close, fine.
+- The deployed test settings were put back: `Magelight.json` `{ "demoViews": true }`, the repo's Badge manifest.
 
 ### Phase 4 (done 2026-12-06)
 

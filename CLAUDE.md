@@ -119,7 +119,10 @@ build.ps1                   build → C:\b\mgl (or MG_BUILD_DIR), stage → <tha
    `SKSE::GetTaskInterface()->AddTask`; mods use `PostGameTask`. A new main-thread entry point
    (a hook, a sink, an engine menu) holds a `GameTask::Scope` so its posts go through the pump. UI-mode entry/exit runs on the
    game thread (`SetUIMode` is an SEH-wrapped function: no locals with destructors inside it).
-   On Fallout 4 the game task is F4SE's (`Game::AddTask`), and the menu open/close events
+   On Fallout 4 the game task is F4SE's (`Game::AddTask`), but F4SE drains its queue on job threads too, in
+   play as well as in a quick load (2026-12-06): a task that runs off the main thread is held and run in order by
+   `Game::RunHeldTasks` at the start of the main thread's next FrameWork, never handed back to F4SE (invariant 1).
+   So a game task on Fallout 4 runs on the main thread, often inside Present. The menu open/close events
    (`GameHost::OnMenuOpenClose`) can come on the UI's job threads, where the game processes its UI messages
    (docs/FO4_RESEARCH.md 0.4), not the main thread: nothing they call may assume it.
 3. **Namespaced runtime**: never ship stock Ultralight DLL names (coexistence with other Ultralight-based UI mods; Windows
