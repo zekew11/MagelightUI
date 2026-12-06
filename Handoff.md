@@ -55,14 +55,12 @@ spike found). The project rules are in `CLAUDE.md`.
 - **Ghidra 12.2** (`C:\Tools\ghidra_12.2_PUBLIC`) needs **JDK 25**, installed at
   `C:\Program Files\Eclipse Adoptium\jdk-25.0.5.10002-hotspot`; JDK 21 is not enough. Set `JAVA_HOME` to it for
   `analyzeHeadless`.
-  - A headless auto-analysis of the AE exe (project `C:\Tools\ghidra-projects\FO4AE`) was still running at the
-    end of the session.
-  - The default analysis dies with `OutOfMemoryError` in `AddressTableAnalyzer`, with a 2 GB heap and with
-    10 GB alike. Run it with `GHIDRA_HEADLESS_MAXMEM=10G` and the pre-script that turns that analyzer off:
-    `-scriptPath C:\Tools\ghidra-projects\scripts -preScript DisableAddressTables.java` (outside the repo).
-  - If the project won't open or looks unanalysed, re-run it:
-    `analyzeHeadless.bat C:\Tools\ghidra-projects FO4AE -import C:\Tools\ghidra-projects\Fallout4_1.11.240.exe -overwrite -max-cpu 6`
-    (about an hour or more).
+  - **The AE exe is analysed and saved** in project `C:\Tools\ghidra-projects\FO4AE` (2026-12-05, 29 minutes,
+    4 CPUs, `GHIDRA_HEADLESS_MAXMEM=10G`). The default analysis dies with `OutOfMemoryError` in
+    `AddressTableAnalyzer` (2 GB and 10 GB alike), so it ran with the pre-script that turns that analyzer off.
+    To redo it: `analyzeHeadless.bat C:\Tools\ghidra-projects FO4AE -import C:\Tools\ghidra-projects\Fallout4_1.11.240.exe
+    -overwrite -max-cpu 4 -scriptPath C:\Tools\ghidra-projects\scripts -preScript DisableAddressTables.java`
+    (the script lives outside the repo).
   - Delete the stale `FO4AE.lock*` files if Ghidra complains.
 - **Also installed:** JPEXS FFDec 26.6.0 (SWF editing), x64dbg, the Creation Kit, the Papyrus compiler and the base
   script sources.
