@@ -502,8 +502,16 @@ read with `spikes/fo4/tools/pdb_publics.py`):
   freeze count +0x1EC (0 throughout), IMenu's own fields, input events, the input-enable layer's layout.
 - Logs: scratchpad `ng/MgSpikeNG-ng.log`, `-ng2.log`, `-ae.log`.
 
-Next: NG support in the seam: the seven ids chosen by runtime, `CompatibleVersions` with 1.10.984, the build run
-with F4SE 0.7.2; then Phase 9's kits on NG.
+**NG support, 1.10.0.2 (`0c68b87`):** the seven ids are `RuntimeId`s in GameFO4.cpp, chosen by
+`REL::Module::IsAE()`; the plugin record and the in-game test plugins declare 1.10.984 beside 1.11.240. First NG run
+(2026-12-06, F4SE 0.7.2, the user: "all looks good"): the badge, F6 / F7 with mouse and typing, MgStackTest 16 of 16
+(page thread), MgPageRootTest 19 PASS 0 FAIL, MgA11yTest listener registered, hotkeys refused over the Pip-Boy and
+the console, a quick save and load, the VM's DispatchMethodCall found at slot 0x2E and 28 natives bound. No fault, no
+error but ReactConfig's known missing page, and no stall report at either load (1.10.0.1's fix; NG showed no
+load-start gap anyway). Log: scratchpad `ng/Magelight-ng1.log`.
+Not yet on NG: Papyrus events through F4SE 0.7.2's external events (MagelightScriptDemo.esp was not enabled in the NG
+profile), MgLoadTest, the composite modes, engine mode's Present hook. Not yet re-run on AE since the RuntimeId
+change.
 
 ## Open items carried forward
 
