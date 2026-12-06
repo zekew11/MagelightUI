@@ -11,8 +11,12 @@
 // Log: My Games\Fallout4\F4SE\MgSpike07.log. Throwaway.
 
 #include "F4SE/F4SE.h"
-#include "RE/Fallout.h"
 #include "REL/REL.h"
+
+// Never RE/Fallout.h: it includes ImageSpaceEffect.h, PowerArmor.h and Workshop.h, whose namespace-scope
+// REL::Relocations resolve when the DLL loads, and four of those ids are Old-Gen only (1065542, 775377,
+// 1134204, 1279207 ...): the plugin failed to load on AE with "Failed to find the id ... 1065542" (0.7 run 1).
+#include "FalloutAE.h"  // RE/Fallout.h less those three headers
 
 #include <Windows.h>
 
