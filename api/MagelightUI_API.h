@@ -1,5 +1,5 @@
-// MagelightUI_API.h — the public API header other SKSE plugins compile
-// against (SeverActions is the first consumer).
+// MagelightUI_API.h — the public API header other SKSE plugins (and, on the
+// fo4-port build, F4SE plugins) compile against (SeverActions is the first consumer).
 //
 // Pattern: versioned structs of C function pointers served by the exported
 // factory `Magelight_RequestApi(version)` — resolved at runtime via
@@ -71,6 +71,18 @@
 //  - ModDesc.onLog fires synchronously on the thread of the failing API
 //    call, outside the host's locks (calling back into the API is allowed).
 //  - const char* arguments are valid only for the duration of the call.
+//
+// Fallout 4 (the fo4-port build, Anniversary 1.11.x, flat): the same DLL name,
+// export, structs and rules; read "SKSE" below as F4SE. Two differences:
+//  - F4SE drains its task queue on game job threads too, in play and in a
+//    load. The host holds any of its own tasks that lands off the main thread
+//    and runs it at the start of the main thread's next frame, so PostGameTask's
+//    fn and GameThread events always run on the main thread, often inside the
+//    game's Present. Your own F4SE AddTask calls get no such hold. A task that
+//    posts itself again spins the main thread for good (F4SE drains until the
+//    queue is empty): wait for a later frame some other way.
+//  - Papyrus scripts receive host events through F4SE's external events
+//    ("Magelight_<Event>"), not ModEvents (docs/PAPYRUS.md).
 //
 // Geometry (v1-v3): x/y are pixels from the swapchain's top-left; negative
 // x/y anchor from the right/bottom edge. w == 0 && h == 0 = fullscreen
