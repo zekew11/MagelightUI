@@ -10188,8 +10188,19 @@ float4 ps_straight(VSOut i) : SV_Target {
             if (res) res->Release();
         }
         static int s_noTargetFrames = 0;   // consecutive passes with nothing to draw on
+        if (sceneTarget && s_engineComposite.load()) {
+            // At the engine's end of frame the frame is finished and the back buffer is what is presented; the scene
+            // target is only left bound (Fallout 4, a frame as the Pip-Boy opens). Skipping it flickered the views.
+            float fw = 0, fh = 0;
+            if (ID3D11RenderTargetView* fb = EngineFramebufferRtv(fw, fh)) {
+                target = fb;
+                tw = fw;
+                th = fh;
+                sceneTarget = false;
+            }
+        }
         if (sceneTarget) {
-            // Drawn there, the page would be lit and tone-mapped as the scene: this frame shows none.
+            // In the UI pass, drawn there the page would be lit and tone-mapped as the scene: this frame shows none.
         } else if (target && tw > 0 && th > 0 && backW > 0 && backH > 0) {
             s_noTargetFrames = 0;
             StateBackup::Neutralize(s_context);
