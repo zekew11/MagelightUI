@@ -124,6 +124,17 @@ namespace Magelight::Game
             }
         }
 
+        // Replaces a vtable slot; the previous target, or null when the slot could not be written.
+        void* PatchSlotRaw(std::uintptr_t vtable, int slot, void* hook) noexcept
+        {
+            auto** at = reinterpret_cast<void**>(vtable) + slot;
+            DWORD old = 0;
+            if (!VirtualProtect(at, sizeof(void*), PAGE_READWRITE, &old)) return nullptr;
+            void* prev = InterlockedExchangePointer(at, hook);
+            VirtualProtect(at, sizeof(void*), old, &old);
+            return prev;
+        }
+
         // The singleton's object, or 0 while the engine has not made it.
         std::uintptr_t Singleton(std::uintptr_t slot) noexcept
         {
@@ -177,6 +188,8 @@ namespace Magelight::Game
             std::uint32_t count = 0;
         };
 
+        void ReadFixedString(std::uintptr_t entry, char* out, std::size_t size) noexcept;
+
         bool ReadMenuStack(MenuNames& out) noexcept
         {
             out.count = 0;
@@ -187,7 +200,18 @@ namespace Magelight::Game
             if (size > kMaxMenus || (size && !data)) return false;
             for (std::uint32_t i = 0; i < size; ++i) {
                 std::uintptr_t menu = 0;
-                if (ReadPtr(data + i * sizeof(void*), menu) && menu && RttiName(menu, out.name[out.count], 64)) ++out.count;
+                if (!ReadPtr(data + i * sizeof(void*), menu) || !menu) continue;
+                // The class, which is the menu's name for the engine's own (0.2). Magelight's menus are the game's
+                // IMenu with copied vtables, so their class reads IMenu (the 2026-12-05 run): theirs is the menuName
+                // field (IMenu +0x50) Magelight wrote.
+                char* name = out.name[out.count];
+                if (!RttiName(menu, name, 64)) continue;
+                if (std::strcmp(name, "IMenu") == 0) {
+                    std::uintptr_t nameEntry = 0;
+                    if (ReadPtr(menu + 0x50, nameEntry) && nameEntry) ReadFixedString(nameEntry, name, 64);
+                    if (!name[0]) std::memcpy(name, "IMenu", 6);
+                }
+                ++out.count;
             }
             return true;
         }
@@ -998,24 +1022,67 @@ namespace Magelight::Game
 
     // ── The game's cursor (Phase 3: CursorMenu 245579 slots 3 and 4, menuCanBeVisible; 0.4) ─────────────────
 
+    // The game's cursor (0.4): CursorMenu is rebuilt on every open, and its sprite stops drawing when the menu cannot be
+    // visible (menuCanBeVisible, IMenu +0x61). The engine skips a menu that cannot be visible with no Scaleform call, so
+    // the byte is written in CursorMenu's AdvanceMovie (vtable 245579 slot 4, IMenu's own, not overridden), after the
+    // game's advance, on whichever job thread advances it; the hide is applied again to each new CursorMenu.
+    namespace
+    {
+        constexpr std::uint64_t kVtCursorMenuId = 245579;
+        constexpr std::size_t kMenuCanBeVisible = 0x61;
+        using AdvanceMovie_t = void (*)(void* menu, float dt, std::uint64_t time);
+        AdvanceMovie_t s_origCursorAdvance = nullptr;
+        std::atomic<std::uintptr_t> s_hiddenCursorMenu{ 0 };   // the CursorMenu we last hid (compared, never read)
+
+        void SetMenuVisible(void* menu, bool visible) noexcept
+        {
+            __try {
+                *(reinterpret_cast<std::uint8_t*>(menu) + kMenuCanBeVisible) = visible ? 1 : 0;
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+            }
+        }
+
+        void Hook_CursorAdvanceMovie(void* menu, float dt, std::uint64_t time)
+        {
+            s_origCursorAdvance(menu, dt, time);
+            bool held = false;
+            try {
+                held = GameHost::CursorHeldByPage();
+            } catch (...) {}
+            const auto self = reinterpret_cast<std::uintptr_t>(menu);
+            if (held) {
+                SetMenuVisible(menu, false);
+                s_hiddenCursorMenu.store(self);
+            } else if (s_hiddenCursorMenu.load() == self) {
+                SetMenuVisible(menu, true);   // only a menu we hid is shown again
+                s_hiddenCursorMenu.store(0);
+            }
+        }
+    }
+
     bool InstallCursorHide()
     {
-        NotYet(Later::kCursor);
-        return false;
+        if (s_origCursorAdvance) return true;
+        const std::uintptr_t vt = Resolve("CursorMenu vtable", kVtCursorMenuId);
+        const std::uintptr_t advance = Resolve("IMenu::AdvanceMovie", kIMenuAdvanceMovieId);
+        if (!vt || !SlotIs("CursorMenu vtable", vt, 4, advance)) return false;
+        s_origCursorAdvance = reinterpret_cast<AdvanceMovie_t>(PatchSlotRaw(vt, 4, reinterpret_cast<void*>(&Hook_CursorAdvanceMovie)));
+        return s_origCursorAdvance != nullptr;
     }
     bool InstallCursorDrawSkip() { return false; }
     bool InstallCursorPin() { return false; }
-    bool CursorHiddenInAdvance() { return false; }
+    bool CursorHiddenInAdvance() { return s_origCursorAdvance != nullptr; }
     void MarkCursorMovieStale() {}
     void HideVanillaCursor(bool) {}
-    const void* HiddenCursorMovie() { return nullptr; }
+    const void* HiddenCursorMovie() { return reinterpret_cast<const void*>(s_hiddenCursorMenu.load()); }
 
     std::string DescribeCursorSprite(bool* shows, const void** movie)
     {
         if (shows) *shows = false;
         if (movie) *movie = nullptr;
-        return "not read (Phase 3)";
+        return s_origCursorAdvance ? "hidden in CursorMenu's update (menuCanBeVisible)" : "not hidden";
     }
+
 
     // ── Input (Phase 3: the receivers' hooks and MenuCursor; the keyboard mute and the pad are Phase 4 / 5) ──────
     //
@@ -1046,8 +1113,32 @@ namespace Magelight::Game
         Perform_t s_origPlayerControls = nullptr;
 
         // The host's key code: the DirectInput scancode, extended keys in the 0x80 range (PeekHotkey's rule).
+        // MapVirtualKey does not mark the navigation keys extended (Page Up comes back as the keypad's 9, 0x49), so the
+        // keys whose DirectInput code is in the 0x80 range are listed (the 2026-12-05 run: Page Up never matched).
         std::uint32_t ScancodeOfVirtualKey(std::uint32_t vk) noexcept
         {
+            switch (vk) {
+            case VK_PRIOR: return 0xC9;
+            case VK_NEXT: return 0xD1;
+            case VK_END: return 0xCF;
+            case VK_HOME: return 0xC7;
+            case VK_LEFT: return 0xCB;
+            case VK_UP: return 0xC8;
+            case VK_RIGHT: return 0xCD;
+            case VK_DOWN: return 0xD0;
+            case VK_INSERT: return 0xD2;
+            case VK_DELETE: return 0xD3;
+            case VK_DIVIDE: return 0xB5;
+            case VK_RCONTROL: return 0x9D;
+            case VK_RMENU: return 0xB8;
+            case VK_LWIN: return 0xDB;
+            case VK_RWIN: return 0xDC;
+            case VK_APPS: return 0xDD;
+            case VK_SNAPSHOT: return 0xB7;
+            case VK_NUMLOCK: return 0x45;
+            case VK_PAUSE: return 0xC5;
+            default: break;
+            }
             const UINT sc = MapVirtualKeyW(vk, MAPVK_VK_TO_VSC_EX);
             if (!sc) return 0;
             return (sc & 0xFF) | (((sc >> 8) == 0xE0 || (sc >> 8) == 0xE1) ? 0x80u : 0u);
@@ -1177,17 +1268,6 @@ namespace Magelight::Game
             RunStage(GameHost::InputStage::kMain, head);
         }
 
-        // Replaces a vtable slot; the previous target, or null when the slot could not be written.
-        void* PatchSlot(std::uintptr_t vtable, int slot, void* hook) noexcept
-        {
-            auto** at = reinterpret_cast<void**>(vtable) + slot;
-            DWORD old = 0;
-            if (!VirtualProtect(at, sizeof(void*), PAGE_READWRITE, &old)) return nullptr;
-            void* prev = InterlockedExchangePointer(at, hook);
-            VirtualProtect(at, sizeof(void*), old, &old);
-            return prev;
-        }
-
         std::uintptr_t MenuCursorObject() noexcept
         {
             static const std::uintptr_t s_slot = Resolve("MenuCursor", kMenuCursorId);
@@ -1227,8 +1307,8 @@ namespace Magelight::Game
         const std::uintptr_t menuControls = Resolve("MenuControls vtable", kVtMenuControlsId);
         const std::uintptr_t playerControls = Resolve("PlayerControls vtable", kVtPlayerControlsId);
         if (!menuControls || !playerControls) return false;
-        s_origMenuControls = reinterpret_cast<Perform_t>(PatchSlot(menuControls, 0, reinterpret_cast<void*>(&Hook_MenuControlsPerform)));
-        s_origPlayerControls = reinterpret_cast<Perform_t>(PatchSlot(playerControls, 0, reinterpret_cast<void*>(&Hook_PlayerControlsPerform)));
+        s_origMenuControls = reinterpret_cast<Perform_t>(PatchSlotRaw(menuControls, 0, reinterpret_cast<void*>(&Hook_MenuControlsPerform)));
+        s_origPlayerControls = reinterpret_cast<Perform_t>(PatchSlotRaw(playerControls, 0, reinterpret_cast<void*>(&Hook_PlayerControlsPerform)));
         if (!s_origMenuControls || !s_origPlayerControls) {
             MgLog::error("Magelight: Fallout 4 seam: the input receivers could not be hooked - no input stages");
             return false;
