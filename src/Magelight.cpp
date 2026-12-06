@@ -7007,8 +7007,7 @@ float4 ps_straight(VSOut i) : SV_Target {
     // The device the game renders with (BSGraphics renderer data), for a swapchain that will not hand one out.
     static ID3D11Device* EngineDevice()
     {
-        auto* data = RE::BSGraphics::Renderer::GetRendererDataSingleton();
-        return data ? reinterpret_cast<ID3D11Device*>(data->forwarder) : nullptr;
+        return Game::RendererDevice();
     }
 
     // Logs a failed device-resource step and records it as the render-death reason.
@@ -8982,12 +8981,9 @@ float4 ps_straight(VSOut i) : SV_Target {
     // Engine-owned: never Released.
     static ID3D11RenderTargetView* EngineFramebufferRtv(float& w, float& h, DXGI_FORMAT* format = nullptr)
     {
-        auto* data = RE::BSGraphics::Renderer::GetRendererDataSingleton();
-        if (!data) return nullptr;
-        const auto& fb = data->renderTargets[RE::RENDER_TARGETS::kFRAMEBUFFER];
-        auto* rtv = reinterpret_cast<ID3D11RenderTargetView*>(fb.RTV);
+        auto* rtv = Game::FramebufferRtv();
         if (!rtv || !OnOurDeviceObject(rtv)) return nullptr;
-        // The view's own resource, not fb.texture: a plugin may point the view elsewhere and leave the texture.
+        // The view's own resource, not the engine's texture pointer: a plugin may point the view elsewhere and leave the texture.
         ID3D11Resource* res = nullptr;
         rtv->GetResource(&res);
         ID3D11Texture2D* tex = nullptr;
@@ -11968,12 +11964,7 @@ float4 ps_straight(VSOut i) : SV_Target {
         if (!s_hookInstalled.compare_exchange_strong(expected, true)) return;
         GameTask::Start();   // before the first present, so no thread is created inside one
 
-        auto* data = RE::BSGraphics::Renderer::GetRendererDataSingleton();
-        if (!data) {
-            MgLog::error("Magelight: no renderer data — hook not installed");
-            return;
-        }
-        auto* sc = reinterpret_cast<IDXGISwapChain*>(data->renderWindows[0].swapChain);
+        auto* sc = Game::SwapChain();
         if (!sc) {
             MgLog::error("Magelight: no swapchain — hook not installed");
             return;

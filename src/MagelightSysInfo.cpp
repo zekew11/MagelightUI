@@ -2,6 +2,7 @@
 // Magelight.log answers it on its own.
 
 #include "MagelightSysInfo.h"
+#include "Game.h"
 
 #include <RE/Skyrim.h>
 #include <SKSE/SKSE.h>   // CommonLib before windows.h
@@ -191,8 +192,7 @@ namespace Magelight::SysInfo {
                 MgLog::warn("Magelight: graphics adapters not listed (no DXGI factory)");
             } else {
                 // The adapter index the game created its device on (its own DXGI enumeration, same order).
-                std::uint32_t gameAdapter = UINT32_MAX;
-                if (const auto* data = RE::BSGraphics::Renderer::GetRendererDataSingleton()) gameAdapter = data->uiAdapter;
+                const std::uint32_t gameAdapter = Game::AdapterIndex();
                 Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
                 for (UINT i = 0; SUCCEEDED(factory->EnumAdapters1(i, adapter.ReleaseAndGetAddressOf())); ++i) {
                     DXGI_ADAPTER_DESC1 d{};

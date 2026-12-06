@@ -19,4 +19,29 @@ namespace Magelight::Game
     }
 
     bool IsVR() noexcept { return REL::Module::IsVR(); }
+
+    IDXGISwapChain* SwapChain() noexcept
+    {
+        auto* data = RE::BSGraphics::Renderer::GetRendererDataSingleton();
+        return data ? reinterpret_cast<IDXGISwapChain*>(data->renderWindows[0].swapChain) : nullptr;
+    }
+
+    ID3D11Device* RendererDevice() noexcept
+    {
+        auto* data = RE::BSGraphics::Renderer::GetRendererDataSingleton();
+        return data ? reinterpret_cast<ID3D11Device*>(data->forwarder) : nullptr;
+    }
+
+    ID3D11RenderTargetView* FramebufferRtv() noexcept
+    {
+        auto* data = RE::BSGraphics::Renderer::GetRendererDataSingleton();
+        return data ? reinterpret_cast<ID3D11RenderTargetView*>(data->renderTargets[RE::RENDER_TARGETS::kFRAMEBUFFER].RTV)
+                    : nullptr;
+    }
+
+    std::uint32_t AdapterIndex() noexcept
+    {
+        const auto* data = RE::BSGraphics::Renderer::GetRendererDataSingleton();
+        return data ? static_cast<std::uint32_t>(data->uiAdapter) : UINT32_MAX;
+    }
 }

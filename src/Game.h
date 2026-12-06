@@ -5,7 +5,12 @@
 // it compile against either game. One implementation per game (GameSkyrim.cpp today, GameFO4.cpp after the
 // switch), which also holds every engine address the host uses, checked at load.
 
+#include <cstdint>
 #include <functional>
+
+struct ID3D11Device;
+struct ID3D11RenderTargetView;
+struct IDXGISwapChain;
 
 namespace Magelight::Game
 {
@@ -22,4 +27,19 @@ namespace Magelight::Game
 
     /// The VR build of the game. Decided at load, never changes. Always false on Fallout 4 until Phase 11.
     bool IsVR() noexcept;
+
+    // ── Renderer (area 4) ───────────────────────────────────────────────────
+    // Engine-owned objects, borrowed: never Released. Null until the renderer exists (it does by kDataLoaded).
+
+    /// The swapchain of the game's main window, whose Present the host hooks.
+    IDXGISwapChain* SwapChain() noexcept;
+
+    /// The device the game renders with, for a swapchain that will not hand one out (an ENB or a frame generator).
+    ID3D11Device* RendererDevice() noexcept;
+
+    /// The render target view of the engine's framebuffer (the frame the UI pass draws into), or null.
+    ID3D11RenderTargetView* FramebufferRtv() noexcept;
+
+    /// The DXGI adapter index the game created its device on, or UINT32_MAX when unknown.
+    std::uint32_t AdapterIndex() noexcept;
 }
