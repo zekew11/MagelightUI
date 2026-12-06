@@ -24,7 +24,7 @@ export function App() {
   const update = (next: State) => { setState(next); send('save', next); };
 
   return (
-    <HostGate fallback={<div style={panel}>Open this page inside Skyrim (or use the mock panel, bottom right).</div>}>
+    <HostGate fallback={<div style={panel}>Open this page inside the game (or use the mock panel, bottom right).</div>}>
       <div style={panel}>
         <h1 style={{ margin: '0 0 8px', fontSize: 18, color: '#cba560', fontWeight: 'normal' }}>__MODID__</h1>
         <p style={{ color: '#8a7a5a', fontSize: 12, margin: '0 0 14px' }}>

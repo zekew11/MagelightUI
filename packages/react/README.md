@@ -10,7 +10,7 @@ function Config() {
   const focused = useUIMode();
   const send = useSend();
   return (
-    <HostGate fallback={<p>Open this page inside Skyrim.</p>} minVersion={[0, 15]}>
+    <HostGate fallback={<p>Open this page inside the game.</p>} minVersion={[0, 15]}>
       <input type="range" value={state.volume} onChange={(e) => send('save', { volume: +e.target.value })} />
       {focused ? 'keyboard is yours' : 'HUD mode'}
     </HostGate>

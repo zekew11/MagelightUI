@@ -1,7 +1,7 @@
 # @magelight/sdk
 
 Typed page bridge for [Magelight UI](../../README.md), the Ultralight-based web UI host for
-Skyrim SE/AE/VR. Framework-agnostic; `@magelight/react` adds hooks on top.
+Skyrim SE/AE/VR (and Fallout 4, on its `fo4-port` build). Framework-agnostic; `@magelight/react` adds hooks on top.
 
 ```ts
 import { host, bridge, channel } from '@magelight/sdk';

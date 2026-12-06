@@ -12,7 +12,7 @@ export interface HostInfo {
   capabilities: Record<string, number>;
   /** Magelight.json devMode: hot reload of page files, JS error banner on the page */
   dev: boolean;
-  /** file:///.../Data/SKSE/Plugins/Magelight/ — images live under images/<name>.imgsrc */
+  /** file:///.../Data/SKSE/Plugins/Magelight/ (F4SE/Plugins on Fallout 4) — images live under images/<name>.imgsrc */
   runtimeUrl: string;
 }
 

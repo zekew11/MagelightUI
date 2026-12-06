@@ -51,4 +51,5 @@ console.log(`  cd ${modId} && npm install && npm run build   → ${modId}/views/
   install: copy manifest.json and views/ to Data/Magelight/${modId}/ (a mod manager mod with Magelight/${modId}/ inside works too)
   in game: F10 opens the page. Before you ship, set "hotkey" in manifest.json to a key no other mod
   and no game control uses. To hot-reload page edits, set "devMode": true in
-  My Games/Skyrim Special Edition/SKSE/Magelight.json (Skyrim VR on VR, Skyrim Special Edition GOG on GOG)`);
+  My Games/Skyrim Special Edition/SKSE/Magelight.json (Skyrim VR on VR, Skyrim Special Edition GOG on GOG;
+  My Games/Fallout4/F4SE/Magelight.json on Fallout 4)`);
