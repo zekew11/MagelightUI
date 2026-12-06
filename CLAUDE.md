@@ -104,11 +104,24 @@ build.ps1                   build → C:\b\mgl (or MG_BUILD_DIR), stage → <tha
    is decided at render init, before the renderer exists (a page thread that gets no renderer hands render init back
    to the game thread, `TakePageInitFailure`; after a fault nothing does): the fiber and the page thread are never both used, and
    the tools run on it with `MG_PAGE_THREAD=1`.
+   **Fallout 4 (the `fo4-port` branch, docs/FO4_SEAM.md):** the thread model is Skyrim's (the main thread presents in
+   game and in menus; one loading thread presents loading screens, and its frames are skipped), but F4SE's messages
+   are not all on the main thread: kGameDataReady and kGameLoaded come on one other thread, kPreLoadGame and
+   kPostLoadGame on another. `src/MainFO4.cpp` runs them on the main thread through F4SE's task queue, after the load
+   for kPreLoadGame too. World-ready is taken only from a kPostLoadGame whose success bool is true (F4SE sends a
+   failed Pre/PostLoadGame pair at the main menu, for the exit save) or a kNewGame, and never while the Main Menu is
+   open: kNewGame comes before the Main Menu closes, so it is held (`HoldWorldReady`) and FrameWork takes it once the
+   Main Menu and the Loading Menu are closed (`s_worldReadyHeld`). **A task on F4SE's queue never posts itself
+   again**: F4SE drains the queue until it is empty, so such a task spins the main thread for good (a New Game hang,
+   2026-12-05). Anything that must wait for a later frame polls from FrameWork.
 2. **Listener callbacks fire on the render thread** (JS listeners, DOM ready, console, load
    failed): the game's main thread inside Present, or the page thread with `pageThread` (invariant 27). Game state = `GameTask::Post` (`MagelightGameTask.h` says why), never a raw
    `SKSE::GetTaskInterface()->AddTask`; mods use `PostGameTask`. A new main-thread entry point
    (a hook, a sink, an engine menu) holds a `GameTask::Scope` so its posts go through the pump. UI-mode entry/exit runs on the
    game thread (`SetUIMode` is an SEH-wrapped function: no locals with destructors inside it).
+   On Fallout 4 the game task is F4SE's (`Game::AddTask`), and the menu open/close events
+   (`GameHost::OnMenuOpenClose`) can come on the UI's job threads, where the game processes its UI messages
+   (docs/FO4_RESEARCH.md 0.4), not the main thread: nothing they call may assume it.
 3. **Namespaced runtime**: never ship stock Ultralight DLL names (coexistence with other Ultralight-based UI mods; Windows
    binds imports by base name). `build.ps1` byte-patches same-length names; re-verify at every
    SDK bump, and re-capture `tools/memreport-test`'s fixtures (the memory line parses

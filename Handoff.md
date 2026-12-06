@@ -5,10 +5,12 @@ spike found). The project rules are in `CLAUDE.md`.
 
 ## Where we are
 
-**Phase 0 (spikes 0.1–0.8) and Phase 1 are done. Phase 2 (rendering) is under way: its first in-game run
-(2026-12-05) drew the demo badge in game, after a save load, after a reload and across alt-tab, with no crash, but
-also over the Main Menu, which was wrong and is fixed (see the correction under Phase 2).**
-Next session: finish Phase 2's exit (list below), then Phase 3.
+**Phase 0 (spikes 0.1–0.8), Phase 1 and Phase 2 (rendering) are done.** Phase 2's exit was met on 2026-12-05 for
+the badge: it draws in game across load, New Game, quit to the main menu and load again, and alt-tab, with the
+page thread on (async GPU), off (the fiber) and with `forceCpu`; the log is clean. The app page waits for UI mode
+(Phase 3), as the exit's split allowed.
+Next session: Phase 3 (UI mode, menus and cursor). Its open items are listed under "Open items carried forward",
+and Phase 2's leftovers that belong to it under "Phase 2 (done)".
 
 ### Phase 1 (done 2026-12-05)
 
@@ -29,7 +31,7 @@ Next session: finish Phase 2's exit (list below), then Phase 3.
 - **Lessons:** `F4SE::Init` must run before `log_directory()` (it supplies the `Fallout4` folder name; without it the
   log could not open and `report_and_fail` ended the game). `build.ps1` touches `src\MainFO4.cpp` to force a relink.
 
-### Phase 2 (in progress)
+### Phase 2 (done 2026-12-05)
 
 Done and run in game (commit `c02889a`):
 - **F4SE messages on the main thread.** `kGameDataReady` (10), `kPreLoadGame` (2) and `kPostLoadGame` (3) arrive on
@@ -78,7 +80,7 @@ view that is not a main-menu page waits for the first in-game frame and is never
 - Seen by the user: the badge hidden at the main menu, shown after a load and after New Game, hidden after quit to
   the main menu, shown again after the next load. No stall on the first page frame in this run.
 
-Left for Phase 2's exit (`PortingPlan.md`):
+Phase 2's exit (`PortingPlan.md`):
 - ~~`"pageThread": false`~~ **done 2026-12-05**: pages on the 8 MB fiber of the main thread, the VM lock taken; load,
   alt-tab, quit to the main menu, load, New Game; no stall, no error. The pages' first frames cost one 229 ms present
   there (the loads run in the game's frame; staggered as on Skyrim), then 0.2-0.3 ms a frame. With the page thread
@@ -87,19 +89,22 @@ Left for Phase 2's exit (`PortingPlan.md`):
   deferred context (Direct3D emulates its command lists); load, alt-tab, quit to the main menu, load; no stall, no
   error. One 31 ms present right after the first load (the pages' first uploads), then about 0.13 ms a frame; the page
   thread's own worst frame was 220 ms while the pages loaded, which the game thread does not wait for.
-- The app page (`views/app`) needs UI mode, which needs Phase 3; the exit's "badge and app pages draw" splits:
-  badge now, app with Phase 3.
-- **One 1.7 s stall on the first page frame** (the stall watchdog, once per session so far): the present thread was
-  inside the AMD driver (`amdxx64.dll`) called from `MagelightGPU.dll+0x55F9 / +0x70E0 / +0xA97B`, i.e. the first
-  replay creating its shaders / pipeline state. Check whether it happens on Skyrim too (likely the same); if it is
-  ours, warm the driver's state at render init instead of in the first shown frame.
+- CLAUDE.md: **done**. Invariant 1 has a Fallout 4 paragraph (F4SE's messages off the main thread, world-ready
+  only from a successful load or a kNewGame and never under the Main Menu, and: a task on F4SE's queue never posts
+  itself again); invariant 2 notes F4SE's task queue and that the menu events can come on the UI's job threads.
+- `tools/fiber-gc-test/build.bat`: **GATE PASS** (2026-12-05; unchanged SDK): crashes without the lock as it must, passes with it on CPU and GPU, and the page thread passes with and without it.
+
+Carried into Phase 3 and later (not part of Phase 2's exit):
+- The app page (`views/app`) needs UI mode: the exit's "badge and app pages draw" split, app with Phase 3.
+- **One 1.7 s stall on the first page frame, seen once (the first run) and not since** (four runs, both page modes
+  and `forceCpu`): the present thread was inside the AMD driver (`amdxx64.dll`) called from
+  `MagelightGPU.dll+0x55F9 / +0x70E0 / +0xA97B`, i.e. the first replay creating its shaders / pipeline state. Likely
+  a cold driver shader cache. If it comes back, warm the driver's state at render init instead of in the first
+  shown frame.
 - `PlayerInLoadedCell()` is still false, so the world-ready fallback is off; F4SE's kPostLoadGame / kNewGame
   arrived in every run so far. Needs the PlayerCharacter singleton and parent-cell / 3D-loaded offsets on AE.
 - `GameIsPaused` / `PauseCount` / `TextEntryCount` still answer 0 (Phase 3; note the research says `UI +0x1E0`
   reads 1 for any cursor menu or the Loading Menu, so check what it really counts before using it as a pause).
-- `fiber-gc-test --thread` must still pass (desktop tool, unchanged SDK: expected to pass).
-- CLAUDE.md: record the thread model difference (F4SE's messages off the main thread) in invariant 1 / 2's text
-  before Phase 2 is called done, as the plan says.
 
 | Spike | Status | Result in one line |
 |---|---|---|
@@ -165,11 +170,13 @@ Left for Phase 2's exit (`PortingPlan.md`):
 
 ## Deployed right now
 
-The Phase 2 build (commit `c02889a`, built with `build.ps1 -Examples` for the demo pages) is in the MO2 mod
+The Phase 2 build (commit `0b79a8e`, built with `build.ps1 -Examples` for the demo pages) is in the MO2 mod
 "Magelight FO4 Spikes" (`F4SE\` only; the example manifest mods under `stage\Magelight` were not deployed).
 `F4SE\Plugins\Magelight\Magelight.json` in that mod is `{ "demoViews": true }` (the runtime-dir fallback, used
 because there is no `My Games\Fallout4\F4SE\Magelight.json`; keep test settings in the mod, not the Documents
-folder). The user re-enabled the mod in MO2 after recreating it; MO2 was running, so `modlist.txt` was not touched.
+folder; the `pageThread` false and `forceCpu` runs changed it there and it was put back). The user re-enabled the mod
+in MO2 after recreating it; MO2 was running, so `modlist.txt` was not touched. Deploy = robocopy `C:\b\mgl\stage\F4SE`
+into the mod's `F4SE` (exit code 1-3 is success), keeping that `Magelight.json`.
 
 ## More tools
 
@@ -221,4 +228,5 @@ freeze-background / freeze-pause counts (0.4).
 ## Commits on `fo4-port` (local only)
 
 See `git log`. This session: the seam (`09a22b8` .. `365c524`), the switch (`42e0803`), the Init-before-log fix
-(`2d783f9`), Phase 1 done (`bbdb912`), Phase 2's renderer and menu stack (`c02889a`), and this handoff.
+(`2d783f9`), Phase 1 done (`bbdb912`), Phase 2's renderer and menu stack (`c02889a`), the menu events and the main-menu world-ready (`abda524`,
+`0b79a8e`), the CLAUDE.md thread notes and Phase 2 done, and these handoffs.
