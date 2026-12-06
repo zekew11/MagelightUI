@@ -74,7 +74,8 @@ namespace Magelight::Game
         return ui && ui->IsMenuOpen(name);
     }
 
-    bool InputMenuOpen() { return false; }   // Skyrim's input menus pause: the pause count gates them
+    bool InputMenuOpen() { return false; }
+    float DefaultCursorDeltaScale() { return 1.0f; }   // Skyrim's input menus pause: the pause count gates them
 
     bool GameIsPaused()
     {

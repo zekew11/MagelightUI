@@ -208,6 +208,10 @@ namespace Magelight::Game
     /// The engine's menu cursor (what a page's pointer follows, invariant 6), in back-buffer pixels. False when the
     /// cursor object does not exist yet.
     bool CursorPosition(float& x, float& y);
+
+    /// Back-buffer pixels per raw mouse count for the host's own cursor before it has learned one from the engine's
+    /// (Skyrim 1; Fallout 4, whose MenuCursor does not follow the mouse under a page, the speed players chose).
+    float DefaultCursorDeltaScale();
     void SetCursorPosition(float x, float y);
 
     /// The engine's cursor show count (INT_MIN when unknown) and whether the mouse is read non-exclusively. Logs only.

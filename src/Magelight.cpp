@@ -11729,7 +11729,7 @@ float4 ps_straight(VSOut i) : SV_Target {
     static int   s_lastMenuX = INT_MIN, s_lastMenuY = INT_MIN;
     static int   s_stallEvents = 0;
     static bool  s_integrating = false;
-    static float s_deltaScale = 1.0f;                 // engine px per raw count, learned
+    static float s_deltaScale = Game::DefaultCursorDeltaScale();   // engine px per raw count, learned
 
     static LPARAM PackCursorPos(int dx = 0, int dy = 0)
     {

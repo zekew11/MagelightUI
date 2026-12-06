@@ -1520,6 +1520,10 @@ namespace Magelight::Game
         return true;
     }
 
+    // MenuCursor does not move under the mouse while a page holds it (the hide stops its menu), so the host's cursor
+    // runs on raw deltas at this scale throughout; 1.0 was a little slow (the 2026-12-06 run): doubled.
+    float DefaultCursorDeltaScale() { return 2.0f; }
+
     void SetCursorPosition(float x, float y)
     {
         const std::uintptr_t c = MenuCursorObject();
