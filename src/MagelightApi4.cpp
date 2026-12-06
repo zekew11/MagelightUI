@@ -315,7 +315,7 @@ namespace Magelight::Api4 {
                     }
                 }
                 if (!jars.empty())
-                    SKSE::log::info("Magelight[v4]: {} plugin storage jar(s) on record; scripts stay out of them", jars.size());
+                    MgLog::info("Magelight[v4]: {} plugin storage jar(s) on record; scripts stay out of them", jars.size());
                 std::lock_guard<std::mutex> lk(s_jarMutex);
                 s_pluginJars.insert(jars.begin(), jars.end());
             });
@@ -344,9 +344,9 @@ namespace Magelight::Api4 {
             std::filesystem::create_directories(file.parent_path(), ec);
             std::ofstream f(file, std::ios::app);
             if (f << lower << '\n')
-                SKSE::log::info("Magelight[v4]: storage jar '{}' recorded as a plugin's", lower);
+                MgLog::info("Magelight[v4]: storage jar '{}' recorded as a plugin's", lower);
             else
-                SKSE::log::warn("Magelight[v4]: could not record storage jar '{}' in {}", lower, Magelight::SysInfo::ForLog(file));
+                MgLog::warn("Magelight[v4]: could not record storage jar '{}' in {}", lower, Magelight::SysInfo::ForLog(file));
         }
 
         // s_mutex held. A script-owned mod whose storage jar a plugin's pages
@@ -380,7 +380,7 @@ namespace Magelight::Api4 {
                     user = m->user;
                 }
             }
-            if (id) SKSE::log::warn("Magelight[v4]: mod {} — {}", id, msg);
+            if (id) MgLog::warn("Magelight[v4]: mod {} — {}", id, msg);
             if (fn) fn(2, msg.c_str(), user);
         }
 
@@ -396,7 +396,7 @@ namespace Magelight::Api4 {
                     user = m->user;
                 }
             }
-            SKSE::log::warn("Magelight[v4]: mod {} — {}", id, msg);
+            MgLog::warn("Magelight[v4]: mod {} — {}", id, msg);
             if (fn) fn(1, msg.c_str(), user);
         }
 
@@ -419,7 +419,7 @@ namespace Magelight::Api4 {
         // ends that call only (CallMod).
         LONG FilterLog(unsigned long code, ModId id)
         {
-            SKSE::log::error("Magelight[v4]: mod {} event handler faulted (0x{:08X}) — its sink is disabled",
+            MgLog::error("Magelight[v4]: mod {} event handler faulted (0x{:08X}) — its sink is disabled",
                 id, code);
             return EXCEPTION_EXECUTE_HANDLER;
         }
@@ -430,7 +430,7 @@ namespace Magelight::Api4 {
                 Magelight::CallMod("an EvalJS callback", view, [&] { fn(view, result, exception, user); });
                 return true;
             } __except (EXCEPTION_EXECUTE_HANDLER) {
-                SKSE::log::error("Magelight[v4]: mod {} EvalJS callback raised an SEH exception — its sink is disabled", id);
+                MgLog::error("Magelight[v4]: mod {} EvalJS callback raised an SEH exception — its sink is disabled", id);
                 return false;
             }
         }
@@ -577,7 +577,7 @@ namespace Magelight::Api4 {
                 }
                 const std::string detail = "queued request for view " + std::to_string(q.view);
                 if (RequestUIMode(q.view, q.flags & ~kUIModeFlagQueue) == Result::Ok) return;
-                SKSE::log::info("Magelight[v4]: {} skipped — {}", detail, LastErrorText(OwnerOf(q.view)));
+                MgLog::info("Magelight[v4]: {} skipped — {}", detail, LastErrorText(OwnerOf(q.view)));
             }
         }
 
@@ -620,12 +620,12 @@ namespace Magelight::Api4 {
         if (outMod) *outMod = 0;
         if (!outMod) return Result::InvalidArgument;
         if (!ValidSlug(modId)) {
-            SKSE::log::warn("Magelight[v4]: RegisterMod refused — modId must be 1..{} chars of [A-Za-z0-9_.-] and a valid folder name (not dot-only, dot-terminated or a device name)",
+            MgLog::warn("Magelight[v4]: RegisterMod refused — modId must be 1..{} chars of [A-Za-z0-9_.-] and a valid folder name (not dot-only, dot-terminated or a device name)",
                 kMaxSlugLen);
             return Result::InvalidArgument;
         }
         if (minHost > kHostVersionNumber) {
-            SKSE::log::warn("Magelight[v4]: RegisterMod('{}') — needs host {} but this is {}",
+            MgLog::warn("Magelight[v4]: RegisterMod('{}') — needs host {} but this is {}",
                 modId, minHost, kHostVersionNumber);
             std::lock_guard<std::mutex> lk(s_mutex);
             s_tooOld.emplace_back(modId, minHost);
@@ -651,7 +651,7 @@ namespace Magelight::Api4 {
                     m.onLog = onLog;
                     m.user = user;
                     *outMod = m.id;
-                    SKSE::log::info("Magelight[v4]: mod {} ('{}') adopted by a {} — {} manifest view(s) from {}, events on the {} thread",
+                    MgLog::info("Magelight[v4]: mod {} ('{}') adopted by a {} — {} manifest view(s) from {}, events on the {} thread",
                         m.id, m.modId, m.scriptOwned ? "script" : "plugin", m.views.size(), m.manifestDir,
                         m.thread == CallbackThread::RenderThread ? "emitting" : "game");
                     if (by == Registrar::Plugin) recordJar = m.sessionName;
@@ -665,7 +665,7 @@ namespace Magelight::Api4 {
                     *outMod = m.id;
                     return Result::Ok;
                 }
-                SKSE::log::warn("Magelight[v4]: RegisterMod('{}') refused — already registered as mod {}", modId, id);
+                MgLog::warn("Magelight[v4]: RegisterMod('{}') refused — already registered as mod {}", modId, id);
                 return Result::InvalidMod;
             }
             if (!*outMod) {
@@ -679,11 +679,11 @@ namespace Magelight::Api4 {
                     for (const auto& [oid, o] : s_mods) {
                         if (Lower(o.sessionName) != jar || o.scriptOwned == manifest) continue;
                         if (manifest) {
-                            SKSE::log::warn("Magelight[v4]: manifest mod '{}' refused — its storage jar '{}' belongs to plugin mod '{}'",
+                            MgLog::warn("Magelight[v4]: manifest mod '{}' refused — its storage jar '{}' belongs to plugin mod '{}'",
                                 modId, session, o.modId);
                             return Result::Denied;
                         }
-                        SKSE::log::warn("Magelight[v4]: RegisterMod('{}') — session '{}' is also the storage jar of script-owned mod '{}', "
+                        MgLog::warn("Magelight[v4]: RegisterMod('{}') — session '{}' is also the storage jar of script-owned mod '{}', "
                                         "whose pages run in it; scripts can no longer drive that mod's views", modId, session, o.modId);
                         break;
                     }
@@ -703,7 +703,7 @@ namespace Magelight::Api4 {
                 m.scriptOwned = (by != Registrar::Plugin);
                 if (by == Registrar::Plugin) recordJar = session;
                 *outMod = m.id;
-                SKSE::log::info("Magelight[v4]: mod {} registered — '{}' ({}) v{}{}, session '{}' (events on the {} thread{})",
+                MgLog::info("Magelight[v4]: mod {} registered — '{}' ({}) v{}{}, session '{}' (events on the {} thread{})",
                     m.id, m.modId, m.displayName, m.version,
                     manifest ? " [manifest]" : by == Registrar::Script ? " [script]" : "",
                     m.sessionName.empty() ? "default" : m.sessionName,
@@ -830,7 +830,7 @@ namespace Magelight::Api4 {
                 drainAfter = !s_uiQueue.empty();
             }
             if (s_uiExitMod == mod) { s_uiExitTicket = 0; s_uiExitMod = 0; }
-            SKSE::log::info("Magelight[v4]: mod {} ('{}') unregistered — {} view(s) queued for destruction",
+            MgLog::info("Magelight[v4]: mod {} ('{}') unregistered — {} view(s) queued for destruction",
                 mod, m->modId, views.size());
             s_mods.erase(mod);
             // s_viewOwner rows stay until ViewDestroyed erases them (a row
@@ -844,7 +844,7 @@ namespace Magelight::Api4 {
         Magelight::GameTask::Post([views]() {
             for (ViewId v : views) {
                 if (!Magelight::DestroyView(v))
-                    SKSE::log::warn("Magelight[v4]: UnregisterMod — view {} could not be destroyed", v);
+                    MgLog::warn("Magelight[v4]: UnregisterMod — view {} could not be destroyed", v);
             }
         });
     }
@@ -899,7 +899,7 @@ namespace Magelight::Api4 {
                 ViewRec rec;
                 rec.name = (desc->name && *desc->name) ? desc->name : std::to_string(id);
                 rec.htmlPath = desc->htmlPath;
-                SKSE::log::info("Magelight[v4]: view {} '{}' belongs to mod {} ('{}'), layer {}",
+                MgLog::info("Magelight[v4]: view {} '{}' belongs to mod {} ('{}'), layer {}",
                     id, rec.name, mod, m->modId, static_cast<int>(desc->layer));
                 m->views[id] = std::move(rec);
             }
@@ -1012,9 +1012,9 @@ namespace Magelight::Api4 {
                 s_uiPendingTicket = ticket;
             }
         }
-        if (reclaimed) SKSE::log::info("Magelight[v4]: RequestUIMode({}) reclaimed UI mode from its own release", view);
+        if (reclaimed) MgLog::info("Magelight[v4]: RequestUIMode({}) reclaimed UI mode from its own release", view);
         if (passKeys && (switching || ticket != 0))
-            SKSE::log::info("Magelight[v4]: RequestUIMode({}) lets every plugin's key reads through (kUIModeFlagPassPolledKeys)", view);
+            MgLog::info("Magelight[v4]: RequestUIMode({}) lets every plugin's key reads through (kUIModeFlagPassPolledKeys)", view);
         if (switching) {
             // 0.26.10: a re-request carries the flags the holder wants NOW —
             // the pause flag is retargeted even when the view is unchanged
@@ -1030,7 +1030,7 @@ namespace Magelight::Api4 {
             { std::lock_guard<std::mutex> lk(s_mutex); if (Mod* r = FindLocked(owner)) requester = r->modId; }
             if (haveHolder && holder.id != owner) Deliver(holder, Event::FocusDenied, view, 0, 0, requester);
             if (queued) {
-                SKSE::log::info("Magelight[v4]: RequestUIMode({}) queued behind {}", view,
+                MgLog::info("Magelight[v4]: RequestUIMode({}) queued behind {}", view,
                     haveHolder ? holder.modId : std::string("the host or a v3 consumer"));
                 return Result::Ok;   // UIModeEntered arrives when the holder releases
             }
@@ -1094,7 +1094,7 @@ namespace Magelight::Api4 {
                 m->lastError = "ReleaseUIMode: this mod does not own UI mode";
                 return Result::Denied;
             }
-            SKSE::log::info("Magelight[v4]: {} releases UI mode (view {}){}", m->modId, Magelight::GetUIModeView(),
+            MgLog::info("Magelight[v4]: {} releases UI mode (view {}){}", m->modId, Magelight::GetUIModeView(),
                             reclaimable ? "" : " - its toggle key");
             // This mod's release is already queued: one exit is enough, and a second ticket would leave the first
             // exit for a later reclaim to miss.
@@ -1275,10 +1275,10 @@ namespace Magelight::Api4 {
                 if (overrideCode == 0) {
                     std::lock_guard<std::mutex> lk(s_mutex);
                     DropHotkeysLocked(view);
-                    SKSE::log::info("Magelight[v4]: hotkey for '{}' disabled by Magelight.json", key);
+                    MgLog::info("Magelight[v4]: hotkey for '{}' disabled by Magelight.json", key);
                     return Result::Ok;
                 }
-                SKSE::log::info("Magelight[v4]: hotkey for '{}' rebound {} -> {} by Magelight.json", key, dxScancode, overrideCode);
+                MgLog::info("Magelight[v4]: hotkey for '{}' rebound {} -> {} by Magelight.json", key, dxScancode, overrideCode);
                 dxScancode = overrideCode;
             }
         }
@@ -1309,7 +1309,7 @@ namespace Magelight::Api4 {
             }
         }
         if (!holder.empty()) return Fail(owner, Result::Busy, "BindHotkey: scancode " + std::to_string(dxScancode) + " is bound by " + holder);
-        SKSE::log::info("Magelight[v4]: hotkey {} -> view {} ({})", dxScancode, view,
+        MgLog::info("Magelight[v4]: hotkey {} -> view {} ({})", dxScancode, view,
             action == kHotkeyActionToggleVisible ? "toggle visible" : action == kHotkeyActionToggleUIModePaused ? "toggle UI mode, paused" : "toggle UI mode");
         return Result::Ok;
     }
@@ -1587,7 +1587,7 @@ namespace Magelight::Api4 {
         PushNetLevel(mod, std::move(views), level);
         PushRootLevels(mod);
         if (changed) {
-            SKSE::log::info("Magelight[v4]: mod {} ('{}') network policy {} ({} view(s))", mod, name,
+            MgLog::info("Magelight[v4]: mod {} ('{}') network policy {} ({} view(s))", mod, name,
                 level == NetLevel::Any      ? "ANY — its pages may reach the internet" :
                 level == NetLevel::Loopback ? "loopback — its pages may also reach http(s) servers on this machine" :
                                               "file only — its pages reach nothing over the network",
@@ -1640,13 +1640,13 @@ namespace Magelight::Api4 {
     Result PostGameTask(MAGELIGHT_API::GameTaskFn fn, void* user)
     {
         if (!fn) {
-            SKSE::log::warn("Magelight[v4]: PostGameTask refused - null function");
+            MgLog::warn("Magelight[v4]: PostGameTask refused - null function");
             return Result::InvalidArgument;
         }
         if (!SKSE::GetTaskInterface()) return Result::NotReady;
         Magelight::GameTask::Post([fn, user]() {
             if (const DWORD code = RunGuardedTask(fn, user); code != 0)
-                SKSE::log::error("Magelight[v4]: a PostGameTask function in {} faulted (0x{:08X}) - logged and skipped",
+                MgLog::error("Magelight[v4]: a PostGameTask function in {} faulted (0x{:08X}) - logged and skipped",
                                  ModuleNameAt(reinterpret_cast<const void*>(fn)), code);
         });
         return Result::Ok;
@@ -1893,7 +1893,7 @@ namespace Magelight::Api4 {
             else s_polledRules.erase(view);
             if (Magelight::IsUIModeActive() && Magelight::GetUIModeView() == view) PublishPolledRuleLocked(view);
         }
-        SKSE::log::info("Magelight[v4]: SetViewPolledKeys({}): {} while it holds UI mode", view,
+        MgLog::info("Magelight[v4]: SetViewPolledKeys({}): {} while it holds UI mode", view,
                         rule ? "reads pass for " + what : what);
         return Result::Ok;
     }
@@ -1952,7 +1952,7 @@ namespace Magelight::Api4 {
             name = m->modId;
         }
         PushRootLevels(mod);
-        SKSE::log::info("Magelight[v4]: mod {} ('{}') pages may read {}", mod, name, Magelight::SysInfo::ForLog(root));
+        MgLog::info("Magelight[v4]: mod {} ('{}') pages may read {}", mod, name, Magelight::SysInfo::ForLog(root));
         return Result::Ok;
     }
 
@@ -1969,7 +1969,7 @@ namespace Magelight::Api4 {
             m->a11yUser = fn ? user : nullptr;
             name = m->modId;
         }
-        SKSE::log::info("Magelight[v4]: mod {} ('{}') {} an accessibility listener", mod, name,
+        MgLog::info("Magelight[v4]: mod {} ('{}') {} an accessibility listener", mod, name,
                         fn ? "registered" : "removed");
         Magelight::SyncAccessibility(/*askPage=*/fn != nullptr);
         return Result::Ok;
@@ -2004,7 +2004,7 @@ namespace Magelight::Api4 {
                 Magelight::CallMod("an accessibility listener", view, [&] { fn(view, msg, user); });
                 return true;
             } __except (EXCEPTION_EXECUTE_HANDLER) {
-                SKSE::log::error("Magelight[v4]: mod {} accessibility listener raised an SEH exception - it is removed", id);
+                MgLog::error("Magelight[v4]: mod {} accessibility listener raised an SEH exception - it is removed", id);
                 return false;
             }
         }
@@ -2136,7 +2136,7 @@ namespace Magelight::Api4 {
             Magelight::ViewInfo info;
             if (!Magelight::GetViewInfo(hk.view, info)) return;
             const bool active = Magelight::IsUIModeActive();
-            SKSE::log::info("Magelight[v4]: hotkey for view {} pressed via {} (action {}, UI mode {}{})",
+            MgLog::info("Magelight[v4]: hotkey for view {} pressed via {} (action {}, UI mode {}{})",
                 hk.view, src, hk.action, active ? "active on view " : "off",
                 active ? std::to_string(Magelight::GetUIModeView()) : std::string());
             if (hk.action == kHotkeyActionToggleVisible) {
@@ -2154,7 +2154,7 @@ namespace Magelight::Api4 {
                 if (Magelight::GetUIModeView() == hk.view && !(typed && Magelight::GetSharedKeyView())) {
                     const Result r = ReleaseUIModeAs(OwnerOf(hk.view), false);
                     if (r != Result::Ok)
-                        SKSE::log::warn("Magelight[v4]: hotkey close refused — {}", LastErrorText(OwnerOf(hk.view)));
+                        MgLog::warn("Magelight[v4]: hotkey close refused — {}", LastErrorText(OwnerOf(hk.view)));
                     // A toggle key's close means HIDE. ReleaseUIMode alone keeps
                     // the page rendered (the Free Look contract: leaving UI mode
                     // never hides), which is right for a mod that asked for it
@@ -2163,7 +2163,7 @@ namespace Magelight::Api4 {
                 }
                 return;
             }
-            if (EngineBlocksHotkey(hk.view)) { SKSE::log::info("Magelight[v4]: hotkey ignored — an engine menu, the console or text entry is open"); return; }
+            if (EngineBlocksHotkey(hk.view)) { MgLog::info("Magelight[v4]: hotkey ignored — an engine menu, the console or text entry is open"); return; }
             RequestUIMode(hk.view, hk.action == kHotkeyActionToggleUIModePaused ? kUIModeFlagPause : kUIModeFlagNone);
         });
     }
@@ -2210,7 +2210,7 @@ namespace Magelight::Api4 {
         case Event::HostShutdown: name = "HostShutdown"; break;
         case Event::UIModeRefused: name = "UIModeRefused"; break;
         }
-        SKSE::log::info("Magelight[v4]: host probe event {} (view {}, {}x{}{}{})",
+        MgLog::info("Magelight[v4]: host probe event {} (view {}, {}x{}{}{})",
             name, ev->view, ev->x, ev->y, ev->detail && *ev->detail ? " — " : "",
             ev->detail ? ev->detail : "");
     }
@@ -2238,7 +2238,7 @@ namespace Magelight::Api4 {
         vd.layer = Layer::Panel;
         ViewId id = 0;
         if (CreateViewEx(s_hostMod, &vd, &id) != Result::Ok) {
-            SKSE::log::warn("Magelight[v4]: host probe view failed — {}", LastErrorText(s_hostMod));
+            MgLog::warn("Magelight[v4]: host probe view failed — {}", LastErrorText(s_hostMod));
             return 0;
         }
         return id;

@@ -140,7 +140,7 @@ namespace Magelight::VR {
                 const std::uint64_t now = GetTickCount64();
                 if (now - s_captureLastTick < 250) continue;
                 s_captureLastTick = now;
-                SKSE::log::info("Magelight VR: button edge captured — button {} held {} hand {}",
+                MgLog::info("Magelight VR: button edge captured — button {} held {} hand {}",
                                 button, heldOther, hand);
                 CallMod("a VR button listener", 0, [&] { edgeCb(button, heldOther, static_cast<std::uint8_t>(hand), edgeUser); });
                 break;   // one edge per tick is plenty for a capture UI
@@ -195,7 +195,7 @@ namespace Magelight::VR {
         if (!button) { s_bindings.erase(view); ++s_bindEpoch; return; }
         s_bindings[view] = VRBinding{ button, modifier, action, hand, nullptr, nullptr };
         ++s_bindEpoch;
-        SKSE::log::info("Magelight VR: view {} bound to controller button {} (modifier {}, hand {}, action {})",
+        MgLog::info("Magelight VR: view {} bound to controller button {} (modifier {}, hand {}, action {})",
             view, button, modifier, static_cast<int>(hand), action);
     }
 
@@ -211,7 +211,7 @@ namespace Magelight::VR {
         // with is not read as a fresh edge"). Writing that seed HERE, on the
         // caller's thread, would race the tick's own mask writes.
         s_edgeSeedPending = (cb != nullptr);
-        SKSE::log::info("Magelight VR: button listener {}", cb ? "armed — bindings suppressed" : "cleared");
+        MgLog::info("Magelight VR: button listener {}", cb ? "armed — bindings suppressed" : "cleared");
     }
 
     void BindHotkeyCallback(ViewId view, std::uint32_t button, std::uint32_t modifier,
@@ -221,7 +221,7 @@ namespace Magelight::VR {
         if (!button || !cb) { s_bindings.erase(view); ++s_bindEpoch; return; }
         s_bindings[view] = VRBinding{ button, modifier, 0u, hand, cb, user };
         ++s_bindEpoch;
-        SKSE::log::info("Magelight VR: view {} bound to controller button {} (modifier {}, hand {}) -> mod callback",
+        MgLog::info("Magelight VR: view {} bound to controller button {} (modifier {}, hand {}) -> mod callback",
             view, button, modifier, static_cast<int>(hand));
     }
 

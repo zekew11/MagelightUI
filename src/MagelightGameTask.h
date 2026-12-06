@@ -92,14 +92,14 @@ namespace Magelight::GameTask
                     const std::size_t count = batch.size();
                     auto* ti = SKSE::GetTaskInterface();
                     if (!ti) {
-                        SKSE::log::error("Magelight: no SKSE task interface - {} game-thread post(s) dropped", count);
+                        MgLog::error("Magelight: no SKSE task interface - {} game-thread post(s) dropped", count);
                         continue;
                     }
                     try {
                         if (count == 1) ti->AddTask(std::move(batch.front()));
                         else ti->AddTask([jobs = std::move(batch)]() { for (const auto& job : jobs) job(); });
                     } catch (...) {
-                        SKSE::log::error("Magelight: a game-thread post failed - {} job(s) dropped", count);
+                        MgLog::error("Magelight: a game-thread post failed - {} job(s) dropped", count);
                     }
                 }
             }
@@ -131,7 +131,7 @@ namespace Magelight::GameTask
         }
         auto* ti = SKSE::GetTaskInterface();
         if (!ti) {
-            SKSE::log::error("Magelight: no SKSE task interface - a game-thread post was dropped");
+            MgLog::error("Magelight: no SKSE task interface - a game-thread post was dropped");
             return;
         }
         ti->AddTask(std::move(fn));

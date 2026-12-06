@@ -96,22 +96,22 @@ namespace Magelight::Manifest {
         // per-field warning on a type mismatch instead (review 2026-09-05).
         static int  MJInt (const nlohmann::json& o, const char* k, int  d, const std::string& ctx) {
             auto it = o.find(k); if (it == o.end()) return d;
-            if (!it->is_number_integer()) { SKSE::log::warn("Magelight[manifest]: {}'{}' should be a whole number — ignored", ctx, k); return d; }
+            if (!it->is_number_integer()) { MgLog::warn("Magelight[manifest]: {}'{}' should be a whole number — ignored", ctx, k); return d; }
             return it->get<int>();
         }
         static bool MJBool(const nlohmann::json& o, const char* k, bool d, const std::string& ctx) {
             auto it = o.find(k); if (it == o.end()) return d;
-            if (!it->is_boolean()) { SKSE::log::warn("Magelight[manifest]: {}'{}' should be true or false — ignored", ctx, k); return d; }
+            if (!it->is_boolean()) { MgLog::warn("Magelight[manifest]: {}'{}' should be true or false — ignored", ctx, k); return d; }
             return it->get<bool>();
         }
         static float MJFloat(const nlohmann::json& o, const char* k, float d, const std::string& ctx) {
             auto it = o.find(k); if (it == o.end()) return d;
-            if (!it->is_number()) { SKSE::log::warn("Magelight[manifest]: {}'{}' should be a number — ignored", ctx, k); return d; }
+            if (!it->is_number()) { MgLog::warn("Magelight[manifest]: {}'{}' should be a number — ignored", ctx, k); return d; }
             return it->get<float>();
         }
         static std::string MJStr(const nlohmann::json& o, const char* k, const std::string& d, const std::string& ctx) {
             auto it = o.find(k); if (it == o.end()) return d;
-            if (!it->is_string()) { SKSE::log::warn("Magelight[manifest]: {}'{}' should be text — ignored", ctx, k); return d; }
+            if (!it->is_string()) { MgLog::warn("Magelight[manifest]: {}'{}' should be text — ignored", ctx, k); return d; }
             return it->get<std::string>();
         }
         // Warn on any key not in the known set (a case/spelling slip is
@@ -124,8 +124,8 @@ namespace Magelight::Manifest {
                     if (!nearMiss && Lower(it.key()) == Lower(k)) { nearMiss = true; suggest = k; }
                 }
                 if (!ok) {
-                    if (suggest) SKSE::log::warn("Magelight[manifest]: {}unknown key '{}' — did you mean '{}'?", ctx, it.key(), suggest);
-                    else         SKSE::log::warn("Magelight[manifest]: {}unknown key '{}' — ignored", ctx, it.key());
+                    if (suggest) MgLog::warn("Magelight[manifest]: {}unknown key '{}' — did you mean '{}'?", ctx, it.key(), suggest);
+                    else         MgLog::warn("Magelight[manifest]: {}unknown key '{}' — ignored", ctx, it.key());
                 }
             }
         }
@@ -141,12 +141,12 @@ namespace Magelight::Manifest {
             const auto image = [&](const std::string& path, float hx, float hy, float height, bool press,
                                    const char* state) -> std::shared_ptr<Magelight::CursorImage> {
                 if (!SafeRelative(path)) {
-                    SKSE::log::error("Magelight[manifest]: {}{} '{}' must be a relative path inside the mod folder", cctx, state, path);
+                    MgLog::error("Magelight[manifest]: {}{} '{}' must be a relative path inside the mod folder", cctx, state, path);
                     return nullptr;
                 }
                 std::string why;
                 auto img = Magelight::MakeCursorImage(modDir / Magelight::PathText::FromUtf8(path).make_preferred(), hx, hy, height, press, &why);
-                if (!img) SKSE::log::error("Magelight[manifest]: {}{} - {}", cctx, state, why);
+                if (!img) MgLog::error("Magelight[manifest]: {}{} - {}", cctx, state, why);
                 return img;
             };
             if (c.is_string()) {
@@ -159,7 +159,7 @@ namespace Magelight::Manifest {
                 return !out.Empty();
             }
             if (!c.is_object()) {
-                SKSE::log::warn("Magelight[manifest]: {}'cursor' must be an image path, \"none\" or an object - ignored", ctx);
+                MgLog::warn("Magelight[manifest]: {}'cursor' must be an image path, \"none\" or an object - ignored", ctx);
                 return false;
             }
             WarnUnknownKeys(c, { "arrow", "pointer", "text", "press" }, cctx);
@@ -173,7 +173,7 @@ namespace Magelight::Manifest {
                     continue;
                 }
                 if (!it->is_object()) {
-                    SKSE::log::warn("Magelight[manifest]: {}'{}' must be an image path or {{ \"image\", \"hotspot\", \"height\" }} - ignored",
+                    MgLog::warn("Magelight[manifest]: {}'{}' must be an image path or {{ \"image\", \"hotspot\", \"height\" }} - ignored",
                                     cctx, kStates[i]);
                     continue;
                 }
@@ -186,12 +186,12 @@ namespace Magelight::Manifest {
                         hx = (*hs)[0].get<float>();
                         hy = (*hs)[1].get<float>();
                     } else {
-                        SKSE::log::warn("Magelight[manifest]: {}'hotspot' should be [x, y] in image pixels - using 0, 0", sctx);
+                        MgLog::warn("Magelight[manifest]: {}'hotspot' should be [x, y] in image pixels - using 0, 0", sctx);
                     }
                 }
                 const float height = MJFloat(*it, "height", 0.0f, sctx);
                 if (path.empty()) {
-                    SKSE::log::error("Magelight[manifest]: {}'image' is missing", sctx);
+                    MgLog::error("Magelight[manifest]: {}'image' is missing", sctx);
                     continue;
                 }
                 out.image[i] = image(path, hx, hy, height, press, kStates[i]);
@@ -206,14 +206,14 @@ namespace Magelight::Manifest {
             nlohmann::json j;
             try {
                 std::ifstream f(file);
-                if (!f) { SKSE::log::error("Magelight[manifest]: {} — cannot open", Magelight::SysInfo::ForLog(file)); return; }
+                if (!f) { MgLog::error("Magelight[manifest]: {} — cannot open", Magelight::SysInfo::ForLog(file)); return; }
                 f >> j;
             } catch (const std::exception& e) {
-                SKSE::log::error("Magelight[manifest]: {} — invalid JSON: {}", Magelight::SysInfo::ForLog(file), e.what());
+                MgLog::error("Magelight[manifest]: {} — invalid JSON: {}", Magelight::SysInfo::ForLog(file), e.what());
                 return;
             }
             if (!j.is_object()) {
-                SKSE::log::error("Magelight[manifest]: {} — top level must be an object", Magelight::SysInfo::ForLog(file));
+                MgLog::error("Magelight[manifest]: {} — top level must be an object", Magelight::SysInfo::ForLog(file));
                 return;
             }
             const std::string topCtx = Magelight::SysInfo::ForLog(file) + " — ";
@@ -223,7 +223,7 @@ namespace Magelight::Manifest {
             // modId would take over that mod's slug, and with it the network
             // reach and storage jar of the plugin that registers it.
             if (Lower(modId) != Lower(folder)) {
-                SKSE::log::error("Magelight[manifest]: {} — modId '{}' must equal its folder name '{}' "
+                MgLog::error("Magelight[manifest]: {} — modId '{}' must equal its folder name '{}' "
                                  "(or be left out); not loaded", Magelight::SysInfo::ForLog(file), modId, folder);
                 return;
             }
@@ -238,13 +238,13 @@ namespace Magelight::Manifest {
             if (network == "loopback") {
                 loopback = true;
             } else if (network == "any") {
-                SKSE::log::error("Magelight[manifest]: {}'network': \"any\" refused — a manifest may ask for \"file\" or "
+                MgLog::error("Magelight[manifest]: {}'network': \"any\" refused — a manifest may ask for \"file\" or "
                                  "\"loopback\"; internet reach needs the mod's DLL (SetNetworkPolicy). Using \"file\"", topCtx);
             } else if (network != "file") {
-                SKSE::log::warn("Magelight[manifest]: {}'network' should be \"file\" or \"loopback\" — using \"file\"", topCtx);
+                MgLog::warn("Magelight[manifest]: {}'network' should be \"file\" or \"loopback\" — using \"file\"", topCtx);
             }
             const bool dev = MJBool(j, "dev", false, topCtx);   // hot reload this mod's folder
-            if (dev) SKSE::log::info("Magelight[manifest]: '{}' dev mode — PAGE files hot-reload; "
+            if (dev) MgLog::info("Magelight[manifest]: '{}' dev mode — PAGE files hot-reload; "
                                      "manifest.json edits (geometry, hotkeys, adding views) need a game restart", modId);
 
             ModId mod = 0;
@@ -258,7 +258,7 @@ namespace Magelight::Manifest {
                                 : r == Result::InvalidMod ? "modId already registered by a DLL"
                                 : r == Result::Denied ? "its storage jar (named after the modId) is a plugin's session"
                                 : "refused";
-                SKSE::log::error("Magelight[manifest]: {} — {}", Magelight::SysInfo::ForLog(file), why);
+                MgLog::error("Magelight[manifest]: {} — {}", Magelight::SysInfo::ForLog(file), why);
                 return;
             }
             // Before the views exist, so each one is created at the mod's level.
@@ -274,7 +274,7 @@ namespace Magelight::Manifest {
                 for (auto it = views->begin(); it != views->end(); ++it) {
                     const std::string vname = it.key();
                     const nlohmann::json& v = it.value();
-                    if (!v.is_object()) { SKSE::log::error("Magelight[manifest]: {} — view '{}' must be an object", Magelight::SysInfo::ForLog(file), vname); ++failed; continue; }
+                    if (!v.is_object()) { MgLog::error("Magelight[manifest]: {} — view '{}' must be an object", Magelight::SysInfo::ForLog(file), vname); ++failed; continue; }
                     const std::string vctx = Magelight::SysInfo::ForLog(file) + " — view '" + vname + "': ";
                     WarnUnknownKeys(v, { "path", "anchor", "x", "y", "w", "h", "fullscreen", "clickThrough",
                                          "startVisible", "layer", "hibernateMs", "vr", "vrHotkey", "hotkey",
@@ -282,12 +282,12 @@ namespace Magelight::Manifest {
                                          "polledKeys", "shareFocus", "acceptFocus", "hitTest", "hiddenTimers", "loadingScreen" }, vctx);
                     const std::string path = MJStr(v, "path", "", vctx);
                     if (!SafeRelative(path)) {
-                        SKSE::log::error("Magelight[manifest]: {} — view '{}': 'path' must be a relative path inside the mod folder", Magelight::SysInfo::ForLog(file), vname);
+                        MgLog::error("Magelight[manifest]: {} — view '{}': 'path' must be a relative path inside the mod folder", Magelight::SysInfo::ForLog(file), vname);
                         ++failed; continue;
                     }
                     const fs::path page = modDir / Magelight::PathText::FromUtf8(path);
                     if (!fs::exists(page)) {
-                        SKSE::log::error("Magelight[manifest]: {} — view '{}': page not found: {}", Magelight::SysInfo::ForLog(file), vname, Magelight::SysInfo::ForLog(page));
+                        MgLog::error("Magelight[manifest]: {} — view '{}': page not found: {}", Magelight::SysInfo::ForLog(file), vname, Magelight::SysInfo::ForLog(page));
                         ++failed; continue;
                     }
                     const std::string abs = Magelight::PathText::ToUtf8(page);
@@ -305,12 +305,12 @@ namespace Magelight::Manifest {
                     vd.uiScale = 0.0f;
                     vd.onDomReady = nullptr;
                     if (!vd.fullscreen && (vd.w <= 0 || vd.h <= 0)) {
-                        SKSE::log::error("Magelight[manifest]: {} — view '{}': needs w/h > 0 or fullscreen: true", Magelight::SysInfo::ForLog(file), vname);
+                        MgLog::error("Magelight[manifest]: {} — view '{}': needs w/h > 0 or fullscreen: true", Magelight::SysInfo::ForLog(file), vname);
                         ++failed; continue;
                     }
                     ViewId id = 0;
                     if (Api4::CreateViewEx(mod, &vd, &id) != Result::Ok) {
-                        SKSE::log::error("Magelight[manifest]: {} — view '{}': {}", Magelight::SysInfo::ForLog(file), vname, Api4::GetLastErrorMessage(mod));
+                        MgLog::error("Magelight[manifest]: {} — view '{}': {}", Magelight::SysInfo::ForLog(file), vname, Api4::GetLastErrorMessage(mod));
                         ++failed; continue;
                     }
                     ++created;
@@ -322,7 +322,7 @@ namespace Magelight::Manifest {
                     if (const std::string timers = MJStr(v, "hiddenTimers", "", vctx); timers == "full") {
                         Magelight::SetViewHiddenTimers(id, true);
                     } else if (!timers.empty() && timers != "throttled") {
-                        SKSE::log::warn("Magelight[manifest]: {}\"hiddenTimers\" is \"full\" or \"throttled\", not \"{}\"",
+                        MgLog::warn("Magelight[manifest]: {}\"hiddenTimers\" is \"full\" or \"throttled\", not \"{}\"",
                                         vctx, timers);
                     }
                     if (MJBool(v, "mainMenu", false, vctx)) Api4::SetViewMainMenu(id, true);   // 1.7.1
@@ -334,7 +334,7 @@ namespace Magelight::Manifest {
                     // 1.9.2: "content" = the pointer takes the view only where its page has an element (SetViewHitTest).
                     std::uint32_t hitMode = MAGELIGHT_API::kHitTestRect;
                     if (!Magelight::HitTest::ParseMode(MJStr(v, "hitTest", "rect", vctx), hitMode))
-                        SKSE::log::warn("Magelight[manifest]: {}'hitTest' should be \"rect\" or \"content\" — ignored", vctx);
+                        MgLog::warn("Magelight[manifest]: {}'hitTest' should be \"rect\" or \"content\" — ignored", vctx);
                     else if (hitMode != MAGELIGHT_API::kHitTestRect)
                         Api4::SetViewHitTest(id, hitMode);
                     // 1.6.0: the gamepad layer. true = the keys style (no script needed); "keys" | "navigation";
@@ -366,7 +366,7 @@ namespace Magelight::Manifest {
                         if (style == "navigation") gc.style = MAGELIGHT_API::kGamepadStyleNavigation;
                         else if (style != "keys") ok = false;
                         if (ok) Api4::SetViewGamepad(id, &gc);
-                        else SKSE::log::warn("Magelight[manifest]: {} — view '{}': 'gamepad' must be true, \"keys\", \"navigation\" "
+                        else MgLog::warn("Magelight[manifest]: {} — view '{}': 'gamepad' must be true, \"keys\", \"navigation\" "
                                              "or {{ \"style\": \"keys\" | \"navigation\", \"cursor\": true }} — ignored",
                                              Magelight::SysInfo::ForLog(file), vname);
                     }
@@ -404,7 +404,7 @@ namespace Magelight::Manifest {
                             bad = "must be true, false or { \"modules\": [..], \"keys\": [..] }";
                         }
                         if (!bad.empty()) {
-                            SKSE::log::warn("Magelight[manifest]: {} — view '{}': polledKeys: {} — ignored",
+                            MgLog::warn("Magelight[manifest]: {} — view '{}': polledKeys: {} — ignored",
                                             Magelight::SysInfo::ForLog(file), vname, bad);
                         } else if (set) {
                             std::vector<const char*> names;
@@ -416,7 +416,7 @@ namespace Magelight::Manifest {
                             pc.keyCount = static_cast<std::uint32_t>(keys.size());
                             pc.keys = keys.data();
                             if (Api4::SetViewPolledKeys(id, &pc) != Result::Ok)
-                                SKSE::log::warn("Magelight[manifest]: {} — view '{}': polledKeys: {} — ignored",
+                                MgLog::warn("Magelight[manifest]: {} — view '{}': polledKeys: {} — ignored",
                                                 Magelight::SysInfo::ForLog(file), vname, Api4::GetLastErrorMessage(mod));
                         }
                     }
@@ -431,7 +431,7 @@ namespace Magelight::Manifest {
                     // sounds for existing mods.
                     if (auto sn = v.find("sounds"); sn != v.end()) {
                         if (!sn->is_object()) {
-                            SKSE::log::warn("Magelight[manifest]: {} — view '{}': 'sounds' must be an object {{ \"open\": name, \"close\": name }} — ignored",
+                            MgLog::warn("Magelight[manifest]: {} — view '{}': 'sounds' must be an object {{ \"open\": name, \"close\": name }} — ignored",
                                             Magelight::SysInfo::ForLog(file), vname);
                         } else {
                             WarnUnknownKeys(*sn, { "open", "close" }, vctx + "sounds: ");
@@ -464,7 +464,7 @@ namespace Magelight::Manifest {
                         const std::uint32_t btn = ParseVRButton(bname);
                         const std::uint32_t mod2 = ParseVRButton(mname);
                         if (btn == 0xFFFFFFFFu || mod2 == 0xFFFFFFFFu) {
-                            SKSE::log::error("Magelight[manifest]: {} — view '{}': vrHotkey button/modifier unknown "
+                            MgLog::error("Magelight[manifest]: {} — view '{}': vrHotkey button/modifier unknown "
                                 "(menu|grip|a|stick|trigger|touchpad)", Magelight::SysInfo::ForLog(file), vname);
                         } else if (btn) {
                             MAGELIGHT_API::VRHotkeyDesc hd{};
@@ -478,32 +478,32 @@ namespace Magelight::Manifest {
                                              : MJBool(*vh, "pause", false, vctx + "vrHotkey: ") ? kHotkeyActionToggleUIModePaused
                                                                          : kHotkeyActionToggleUIMode;
                             if (Api4::BindVRHotkey(id, &hd) != Result::Ok)
-                                SKSE::log::error("Magelight[manifest]: {} — view '{}': {}", Magelight::SysInfo::ForLog(file), vname, Api4::GetLastErrorMessage(mod));
+                                MgLog::error("Magelight[manifest]: {} — view '{}': {}", Magelight::SysInfo::ForLog(file), vname, Api4::GetLastErrorMessage(mod));
                         }
                     }
                     if (auto hk = v.find("hotkey"); hk != v.end()) {
                         std::string err;
                         const std::uint32_t code = HotkeyNames::Parse(*hk, err);
                         if (!err.empty()) {
-                            SKSE::log::error("Magelight[manifest]: {} — view '{}': hotkey {}", Magelight::SysInfo::ForLog(file), vname, err);
+                            MgLog::error("Magelight[manifest]: {} — view '{}': hotkey {}", Magelight::SysInfo::ForLog(file), vname, err);
                         } else if (!code) {
-                            SKSE::log::info("Magelight[manifest]: {} — view '{}': hotkey off", Magelight::SysInfo::ForLog(file), vname);
+                            MgLog::info("Magelight[manifest]: {} — view '{}': hotkey off", Magelight::SysInfo::ForLog(file), vname);
                         } else {
                             const bool hud = vd.clickThrough || vd.layer == Layer::Hud;
                             const std::uint32_t action = hud ? kHotkeyActionToggleVisible
                                                        : MJBool(v, "hotkeyPause", false, vctx) ? kHotkeyActionToggleUIModePaused
                                                                                               : kHotkeyActionToggleUIMode;
                             if (Api4::BindHotkey(id, code, action) != Result::Ok)
-                                SKSE::log::error("Magelight[manifest]: {} — view '{}': {}", Magelight::SysInfo::ForLog(file), vname, Api4::GetLastErrorMessage(mod));
+                                MgLog::error("Magelight[manifest]: {} — view '{}': {}", Magelight::SysInfo::ForLog(file), vname, Api4::GetLastErrorMessage(mod));
                         }
                     }
                 }
             }
-            SKSE::log::info("Magelight[manifest]: '{}' ({}) v{} from {} — {} view(s) created{}",
+            MgLog::info("Magelight[manifest]: '{}' ({}) v{} from {} — {} view(s) created{}",
                 modId, name, version, folder, created, failed ? (", " + std::to_string(failed) + " failed") : "");
         }
         catch (const std::exception& e) {
-            SKSE::log::error("Magelight[manifest]: {} — aborted ({}); other mods still load",
+            MgLog::error("Magelight[manifest]: {} — aborted ({}); other mods still load",
                              Magelight::SysInfo::ForLog(modDir / "manifest.json"), e.what());
         }
 
@@ -514,7 +514,7 @@ namespace Magelight::Manifest {
         const fs::path root = GameRootPath() / L"Data" / L"Magelight";
         std::error_code ec;
         if (!fs::is_directory(root, ec)) {
-            SKSE::log::info("Magelight[manifest]: no Data/Magelight folder — no manifest mods");
+            MgLog::info("Magelight[manifest]: no Data/Magelight folder — no manifest mods");
             return;
         }
         int found = 0;
@@ -524,7 +524,7 @@ namespace Magelight::Manifest {
             ++found;
             LoadOne(entry.path());
         }
-        SKSE::log::info("Magelight[manifest]: {} manifest mod(s) under {}", found, Magelight::SysInfo::ForLog(root));
+        MgLog::info("Magelight[manifest]: {} manifest mod(s) under {}", found, Magelight::SysInfo::ForLog(root));
     }
 
 }  // namespace Magelight::Manifest
