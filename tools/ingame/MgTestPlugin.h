@@ -49,7 +49,7 @@ namespace MgTest
         data.UsesSigScanning(false);                                        \
         data.IsLayoutDependent(true);                                       \
         data.HasNoStructUse(false);                                         \
-        data.CompatibleVersions({ F4SE::RUNTIME_1_11_240 });                \
+        data.CompatibleVersions({ F4SE::RUNTIME_1_10_984, F4SE::RUNTIME_1_11_240 });                \
         return data;                                                        \
     }();                                                                    \
     F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* a_f4se) { return MgTest::Load(a_f4se, ON_DATA_LOADED); }

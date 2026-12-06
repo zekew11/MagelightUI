@@ -33,8 +33,8 @@ namespace Magelight::Game
 }
 
 // The plugin record F4SE reads before loading (the NG-style F4SEPlugin_Version). The version derives from CMake
-// (PLUGIN_VERSION_MAJOR/MINOR/PATCH/BUILD, PortingPlan.md D6), the single source of truth. Address-library ids only: AE 1.11.240 is the
-// runtime this build is checked on (D1); others join as Phase 10b checks them.
+// (PLUGIN_VERSION_MAJOR/MINOR/PATCH/BUILD, PortingPlan.md D6), the single source of truth. Address-library ids only:
+// AE 1.11.240 (D1) and NG 1.10.984 (Phase 10b; the seam picks the ids that differ, GameFO4.cpp RuntimeId).
 F4SE_EXPORT constinit auto F4SEPlugin_Version = []() noexcept {
     F4SE::PluginVersionData data{};
     data.PluginVersion({ PLUGIN_VERSION_MAJOR, PLUGIN_VERSION_MINOR, PLUGIN_VERSION_PATCH, PLUGIN_VERSION_BUILD });
@@ -44,7 +44,7 @@ F4SE_EXPORT constinit auto F4SEPlugin_Version = []() noexcept {
     data.UsesSigScanning(false);
     data.IsLayoutDependent(true);
     data.HasNoStructUse(false);
-    data.CompatibleVersions({ F4SE::RUNTIME_1_11_240 });
+    data.CompatibleVersions({ F4SE::RUNTIME_1_10_984, F4SE::RUNTIME_1_11_240 });
     return data;
 }();
 
