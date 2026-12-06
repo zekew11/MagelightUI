@@ -480,8 +480,30 @@ read with `spikes/fo4/tools/pdb_publics.py`):
 - Not checked: the struct offsets (UI +0x190 / +0x1E0 / +0x1EC, ControlMap +0x140, MenuCursor +0x24/+0x28,
   RendererData's window and target), the code prologues.
 
-Next: a read-only NG spike plugin: each code id's prologue in memory, each singleton by its object's RTTI, a scan of
-`.data` for the three unknown singletons, and the struct offsets read at the main menu and in game.
+**In game (2026-12-06), `spikes/fo4/ng-ids` (MgSpikeNG 0.2, read only), run on NG and on AE:**
+- All 16 checked prologues pass on NG, the Present hook and the NG MemoryManager getter (2193197) included.
+- The NG ids of the seven AE-only singleton slots, each found by two methods (a pointer search for the object the
+  RTTI scan finds, and the `mov rcx,[rip+d]` before every call to its member functions in the decrypted code), and
+  the same methods recover every one of the seam's AE ids on AE:
+
+  | Slot | AE | NG | NG evidence |
+  |---|---|---|---|
+  | UI | 4796314 | 2689028 | RTTI; the only pointer to the UI object |
+  | UIMessageQueue | 4796377 | 2689091 | the only pointer to the queue; leads AddMessage's callers (3 of 11, as on AE) |
+  | ControlMap | 4799307 | 2692014 | the text-entry count (+0x140) is 1 with the console open |
+  | BSScaleformManager | 4796889 | 2689600 | the only pointer to the object; 47 of 47 LoadMovie calls |
+  | BSInputEnableManager | 4796297 | 2689007 | 71 of 71 AllocateNewLayer / EnableUserEvent calls |
+  | MenuCursor | 4803837 | 2696546 | the only pointer to the object |
+  | MemoryManager getter | 4471522 | 2193197 | prologue |
+
+- Fields, same on both: UI menu stack +0x190 (Fader / Main / ButtonBar / Cursor at the main menu; HUD / Fader /
+  ButtonBar in game), pause count +0x1E0 (1 with the console, Pip-Boy, Pause Menu, 0 after), ControlMap +0x140,
+  MenuCursor +0x24 / +0x28, RendererData window 0 swapchain (dxgi) and back-buffer view (d3d11). Not exercised: the
+  freeze count +0x1EC (0 throughout), IMenu's own fields, input events, the input-enable layer's layout.
+- Logs: scratchpad `ng/MgSpikeNG-ng.log`, `-ng2.log`, `-ae.log`.
+
+Next: NG support in the seam: the seven ids chosen by runtime, `CompatibleVersions` with 1.10.984, the build run
+with F4SE 0.7.2; then Phase 9's kits on NG.
 
 ## Open items carried forward
 
