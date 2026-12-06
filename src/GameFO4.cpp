@@ -44,7 +44,7 @@ namespace Magelight::Game
                 "HUD messages: Phase 7",
                 "Magelight's own engine menus: Phase 3",
                 "the engine's end-of-frame hook: Phase 8",
-                "the text-entry count: Phase 4",
+                "(unused)",
                 "the game's cursor: Phase 3",
                 "input (the sinks, the keyboard mute, the pad): Phase 4 / 5",
             };
@@ -546,7 +546,31 @@ namespace Magelight::Game
     }
 
     bool GameIsPaused() { return PauseCount() > 0; }
-    std::uint32_t TextEntryCount() { return 0; }
+    // ControlMap's text-entry count (0.8): a byte at +0x140 of the singleton (4799307). The console raises it while it
+    // is open, and while it is above 0 the game's keyboard controls stop. ControlMap::SetTextEntryMode has no AE id;
+    // it is `inc byte [rcx+0x140]` on true and a `dec` floored at 0 on false, which SetTextEntry writes itself.
+    namespace
+    {
+        constexpr std::uint64_t kControlMapId = 4799307;
+        constexpr std::size_t kTextEntryCount = 0x140;
+
+        std::uintptr_t ControlMapObject() noexcept
+        {
+            static const std::uintptr_t s_slot = Resolve("ControlMap", kControlMapId);
+            return Singleton(s_slot);
+        }
+    }
+
+    std::uint32_t TextEntryCount()
+    {
+        const std::uintptr_t cm = ControlMapObject();
+        if (!cm) return 0;
+        __try {
+            return *reinterpret_cast<const std::uint8_t*>(cm + kTextEntryCount);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            return 0;
+        }
+    }
     bool PlayerInLoadedCell() { return false; }
     bool ReadPlayerSummary(PlayerSummary&) { return false; }
     bool FindMenu(std::string_view name, MenuInfo& out)
@@ -1220,7 +1244,20 @@ namespace Magelight::Game
     bool ControlsWorkPending() { return false; }   // no shared copy to watch (0.5)
     void WatchControls() {}
     void ForgetControlCopies() {}
-    void SetTextEntry(bool) { NotYet(Later::kControls); }
+    void SetTextEntry(bool on)
+    {
+        const std::uintptr_t cm = ControlMapObject();
+        if (!cm) return;
+        __try {
+            auto& count = *reinterpret_cast<std::uint8_t*>(cm + kTextEntryCount);
+            if (on) {
+                if (count < 0xFF) ++count;
+            } else if (count > 0) {
+                --count;
+            }
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+        }
+    }
     std::string InputContextStackText() { return "none"; }
 
     // ── The game's cursor (Phase 3: CursorMenu 245579 slots 3 and 4, menuCanBeVisible; 0.4) ─────────────────

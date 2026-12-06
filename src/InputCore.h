@@ -23,6 +23,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <string>
 #include <string_view>
 
 namespace Magelight::Input {
@@ -248,14 +249,18 @@ namespace Magelight::Input {
         int passed_ = 0;
     };
 
-    // The polled-keys filter's test of a module's file path, lower case: another mod's SKSE plugin, a DLL under
-    // SKSE\Plugins outside Magelight's runtime folder. By folder name, not the runtime path the host knows: under MO2
-    // a module's file name is its real path in the mod's folder, while the host's is the virtual Data path. WebCore,
-    // in that folder, reads the key state MakeKeyEvent sets, so it must never be filtered.
+    // The polled-keys filter's test of a module's file path, lower case: another mod's script-extender plugin, a DLL
+    // under SKSE\Plugins (Skyrim) or F4SE\Plugins (Fallout 4) outside Magelight's runtime folder. By folder name, not
+    // the runtime path the host knows: under MO2 a module's file name is its real path in the mod's folder, while the
+    // host's is the virtual Data path. WebCore, in that folder, reads the key state MakeKeyEvent sets, so it must never
+    // be filtered.
     inline bool IsForeignPluginPath(std::wstring_view lowerPath)
     {
-        const bool ours = lowerPath.find(L"\\skse\\plugins\\magelight\\") != std::wstring_view::npos;
-        return !ours && lowerPath.find(L"\\skse\\plugins\\") != std::wstring_view::npos;
+        for (const std::wstring_view plugins : { std::wstring_view(L"\\skse\\plugins\\"), std::wstring_view(L"\\f4se\\plugins\\") }) {
+            if (lowerPath.find(std::wstring(plugins) + L"magelight\\") != std::wstring_view::npos) return false;
+            if (lowerPath.find(plugins) != std::wstring_view::npos) return true;
+        }
+        return false;
     }
 
     // Part of the page core (local main frames). A middle press starts WebKit's autoscroll, which then scrolls on
