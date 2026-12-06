@@ -5,13 +5,14 @@
 // (inert-not-crashy when absent), then the messaging listener: the input sink at the earliest device-manager moment,
 // the graphics adapters and the Present hook once the game data is ready, UI mode force-exited at every load
 // boundary, world-ready + the version gate at kPostLoadGame / kNewGame. The host itself is Magelight.cpp; the exported
-// API tables are MagelightApiExport.cpp. Phase 1: the seam (GameFO4.cpp) installs no hook yet, so the plugin is inert.
+// API tables are MagelightApiExport.cpp.
 
 #include <F4SE/F4SE.h>
 #include <REL/REL.h>
 #include <spdlog/sinks/base_sink.h>
 
 #include <share.h>
+#include <windows.h>
 
 #include <cstdio>
 #include <filesystem>
@@ -19,6 +20,7 @@
 #include <mutex>
 #include <stdexcept>
 
+#include "Game.h"
 #include "Magelight.h"
 #include "MagelightGameTask.h"
 #include "MagelightPapyrus.h"
@@ -90,19 +92,20 @@ static void InitializeLogging()
     }
 }
 
-static void OnF4SEMessage(F4SE::MessagingInterface::Message* msg)
+static DWORD s_mainThread = 0;   // F4SE's plugin-load thread: the game's main thread (docs/FO4_RESEARCH.md 0.2)
+
+static void HandleF4SEMessage(std::uint32_t type, bool data)
 {
-    if (!msg) return;
-    // The main thread, mid-load: a load-boundary exit's posts go through the pump (MagelightGameTask.h).
+    // The main thread: a load-boundary exit's posts go through the pump (MagelightGameTask.h).
     Magelight::GameTask::Scope pumpScope;
-    switch (msg->type) {
+    switch (type) {
     case F4SE::MessagingInterface::kInputLoaded:
         // Earliest moment the device manager exists — see RegisterInputSink.
         Magelight::RegisterInputSink();
         break;
     case F4SE::MessagingInterface::kGameDataReady:
         // F4SE's kDataLoaded. It carries a bool: true once the data is loaded (false when it is about to reload).
-        if (!msg->data) break;
+        if (!data) break;
         Magelight::SysInfo::LogGraphicsAdapters();
         Magelight::DetectImeHosts();
         Magelight::InstallHook();
@@ -123,12 +126,49 @@ static void OnF4SEMessage(F4SE::MessagingInterface::Message* msg)
     }
 }
 
+// Unlike SKSE's, F4SE's messages do not all come on the main thread (0.2; the Phase 1 run): kGameDataReady and
+// kGameLoaded come on one other thread, kPreLoadGame and kPostLoadGame on a third, while the loading thread presents.
+// The host's handlers expect the main thread (invariants 1 and 2), so those are run there through F4SE's task queue,
+// once the main thread is back in its frame loop: after the load, for kPreLoadGame too (no UI mode exists to exit
+// before Phase 3, which must decide whether the pre-load exit can wait).
+static void OnF4SEMessage(F4SE::MessagingInterface::Message* msg)
+{
+    if (!msg) return;
+    const std::uint32_t type = msg->type;
+    const bool data = msg->data != nullptr;   // kGameDataReady's bool rides in the pointer itself
+    const DWORD from = GetCurrentThreadId();
+    if (from == s_mainThread) {
+        HandleF4SEMessage(type, data);
+        return;
+    }
+    switch (type) {
+    case F4SE::MessagingInterface::kInputLoaded:
+    case F4SE::MessagingInterface::kGameDataReady:
+    case F4SE::MessagingInterface::kPreLoadGame:
+    case F4SE::MessagingInterface::kPostLoadGame:
+    case F4SE::MessagingInterface::kNewGame:
+        break;
+    default:
+        return;
+    }
+    MgLog::info("Magelight: F4SE message {} came on thread {}; handled on the main thread", type, from);
+    if (!Magelight::Game::AddTask([type, data] {
+            if (GetCurrentThreadId() != s_mainThread)
+                MgLog::error("Magelight: F4SE's task for message {} ran on thread {}, not the main thread", type,
+                    GetCurrentThreadId());
+            HandleF4SEMessage(type, data);
+        })) {
+        MgLog::error("Magelight: no F4SE task queue; message {} dropped", type);
+    }
+}
+
 F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* a_f4se)
 {
     // Init first: CommonLibF4's log_directory() names the folder from the save-folder name Init stores ("Fallout4");
     // before it the path is My Games\F4SE, the log cannot open and report_and_fail ends the game (Phase 1's first run).
     // false: CommonLib's own log setup would open Magelight.log under a second logger.
     F4SE::Init(a_f4se, false);
+    s_mainThread = GetCurrentThreadId();
     InitializeLogging();
     MgLog::info("{} v{} loading (built {} {})", PLUGIN_NAME, PLUGIN_VERSION, __DATE__, __TIME__);
     Magelight::Papyrus::Register();   // before the runtime check: scripts must always find their natives
