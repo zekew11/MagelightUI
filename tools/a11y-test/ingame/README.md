@@ -16,6 +16,11 @@ cmake --build <build folder> --config Release --target MgA11yTest
 The DLL lands in `<build folder>\tools\a11y-test\ingame\`. Copy it to `Data\SKSE\Plugins\`, beside a Magelight 1.10.0
 or later.
 
+**Fallout 4 (the `fo4-port` branch):** the same plugin, built against CommonLibF4 (`tools/ingame/MgTestPlugin.h`
+gives both games' plugin record, log and data-loaded call). Copy it to `Data\F4SE\Plugins\`; its log is
+`Documents\My Games\Fallout4\F4SE\MgA11yTest.log`. The checks run at `kGameDataReady`, on the main thread (F4SE sends
+that message on another, so it is queued as one F4SE task). Read `SKSE` below as `F4SE`.
+
 ## What to check
 
 1. `SKSE\MgA11yTest.log` at the main menu: `QueryCapability a11y=1 uiModeView=1` and `listener registered`.

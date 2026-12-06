@@ -3,25 +3,14 @@
 //   Data\MgPageRootTest\views\Hud\index.html             loads ../Shared/*     (under the root: must load)
 //   Data\MgPageRootTest\views\Minigames\Lock\index.html  loads ../../Shared/*  (under the root: must load)
 //   Data\MgPageRootTest\control\Page\index.html          loads ../Shared/*     (no root: must stay refused)
-// Each box says PASS or FAIL; every check is also a line in SKSE\MgPageRootTest.log. Never shipped to players.
+// Each box says PASS or FAIL; every check is also a line in the extender's MgPageRootTest.log. Never shipped to players.
 
-#include <SKSE/SKSE.h>   // CommonLib before the Magelight header: it includes <windows.h>
-#include <spdlog/sinks/basic_file_sink.h>
+#include "../../ingame/MgTestPlugin.h"   // before the Magelight header: CommonLib includes <windows.h>
 
 #include "MagelightUI_Mod.h"
 
 #include <filesystem>
 #include <string>
-
-SKSEPluginInfo(
-    .Version = { 1, 0, 0, 0 },
-    .Name = "MgPageRootTest",
-    .Author = "Magelight UI",
-    .SupportEmail = "",
-    .StructCompatibility = SKSE::StructCompatibility::Independent,
-    .RuntimeCompatibility = SKSE::VersionIndependence::AddressLibrary,
-    .MinimumSKSEVersion = { 2, 0, 0, 0 }
-)
 
 namespace {
     namespace ML = MAGELIGHT_API;
@@ -45,7 +34,7 @@ namespace {
     void Check(bool ok, const std::string& what)
     {
         if (!ok) ++g_fails;
-        SKSE::log::info("[MgPageRootTest] {}  {}", ok ? "PASS" : "FAIL", what);
+        MgTest::log::info("[MgPageRootTest] {}  {}", ok ? "PASS" : "FAIL", what);
     }
 
     void ExpectRefused(const std::string& folder, const char* what)
@@ -81,7 +70,7 @@ namespace {
     void OnDataLoaded()
     {
         if (!g_mod.acquire("MgPageRootTest", "Page root test", 1, 9, 2)) {
-            SKSE::log::error("[MgPageRootTest] Magelight UI 1.9.2+ not present");
+            MgTest::log::error("[MgPageRootTest] Magelight UI 1.9.2+ not present");
             return;
         }
         auto* api = g_mod.v4();
@@ -92,8 +81,8 @@ namespace {
         ExpectRefused(Utf8(data.parent_path()), "the game folder");
         ExpectRefused(Utf8(data.root_path()), "a drive root");
         ExpectRefused(Utf8(data / L"Magelight" / L"MgPageRootTest"), "a folder in Data\\Magelight");
-        ExpectRefused(Utf8(data / L"SKSE"), "a folder holding Magelight's own");
-        ExpectRefused(Utf8(data / L"SKSE" / L"Plugins" / L"Magelight" / L"views"), "a folder inside Magelight's own");
+        ExpectRefused(Utf8(data / MgTest::kExtenderFolder), "a folder holding Magelight's own");
+        ExpectRefused(Utf8(data / MgTest::kExtenderFolder / L"Plugins" / L"Magelight" / L"views"), "a folder inside Magelight's own");
         ExpectRefused(Utf8(data / L"MgPageRootTest" / L"missing"), "a folder that does not exist");
         ExpectRefused("MgPageRootTest\\views", "a relative folder");
 
@@ -118,24 +107,8 @@ namespace {
         // After the root and the views: the pages, which load after this, must be served the loopback CSP.
         Check(api->SetNetworkPolicy(g_mod.id(), ML::NetworkPolicy::LoopbackOnly) == ML::Result::Ok,
               "SetNetworkPolicy(LoopbackOnly)");
-        SKSE::log::info("[MgPageRootTest] {} failed so far; three page reports follow once a save loads", g_fails);
-    }
-
-    void OnMessage(SKSE::MessagingInterface::Message* m)
-    {
-        if (m && m->type == SKSE::MessagingInterface::kDataLoaded) OnDataLoaded();
+        MgTest::log::info("[MgPageRootTest] {} failed so far; three page reports follow once a save loads", g_fails);
     }
 }
 
-SKSEPluginLoad(const SKSE::LoadInterface* skse)
-{
-    SKSE::Init(skse);
-    if (auto dir = SKSE::log::log_directory()) {
-        auto sink = std::make_shared<spdlog::sinks::basic_file_sink_mt>(Utf8(*dir / L"MgPageRootTest.log"), true);
-        auto log = std::make_shared<spdlog::logger>("MgPageRootTest", std::move(sink));
-        log->flush_on(spdlog::level::info);
-        spdlog::set_default_logger(std::move(log));
-    }
-    SKSE::GetMessagingInterface()->RegisterListener(OnMessage);
-    return true;
-}
+MG_TEST_PLUGIN("MgPageRootTest", OnDataLoaded)

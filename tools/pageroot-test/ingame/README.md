@@ -25,6 +25,11 @@ cmake --build <build folder> --config Release --target MgPageRootTest
 The DLL lands in `<build folder>\tools\pageroot-test\ingame\`. Copy it to `Data\SKSE\Plugins\` and `data\*` to
 `Data\` (or make both one mod in a mod manager), beside a Magelight 1.9.2 or later.
 
+**Fallout 4 (the `fo4-port` branch):** the same plugin, built against CommonLibF4 (`tools/ingame/MgTestPlugin.h`
+gives both games' plugin record, log and data-loaded call). Copy it to `Data\F4SE\Plugins\`; its log is
+`Documents\My Games\Fallout4\F4SE\MgPageRootTest.log`. The checks run at `kGameDataReady`, on the main thread (F4SE sends
+that message on another, so it is queued as one F4SE task). Read `SKSE` below as `F4SE`.
+
 ## What to check
 
 1. Load a save. Three boxes show at the top right, each starting PASS or FAIL:

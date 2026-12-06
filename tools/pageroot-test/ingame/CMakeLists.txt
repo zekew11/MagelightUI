@@ -2,8 +2,8 @@
 # packaged.
 add_library(MgPageRootTest SHARED plugin.cpp)
 target_include_directories(MgPageRootTest PRIVATE ${CMAKE_SOURCE_DIR}/api)
-target_link_libraries(MgPageRootTest PRIVATE CommonLibSSE::CommonLibSSE)
-target_compile_definitions(MgPageRootTest PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_link_libraries(MgPageRootTest PRIVATE CommonLibF4::CommonLibF4)
+target_compile_definitions(MgPageRootTest PRIVATE MG_TEST_FO4 NOMINMAX WIN32_LEAN_AND_MEAN)
 target_compile_options(MgPageRootTest PRIVATE /W4 /permissive- /utf-8 /Zc:preprocessor)
 set_target_properties(MgPageRootTest PROPERTIES
     PREFIX ""

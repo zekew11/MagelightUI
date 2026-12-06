@@ -2,8 +2,8 @@
 # staged or packaged.
 add_library(MgA11yTest SHARED plugin.cpp)
 target_include_directories(MgA11yTest PRIVATE ${CMAKE_SOURCE_DIR}/api)
-target_link_libraries(MgA11yTest PRIVATE CommonLibSSE::CommonLibSSE)
-target_compile_definitions(MgA11yTest PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_link_libraries(MgA11yTest PRIVATE CommonLibF4::CommonLibF4)
+target_compile_definitions(MgA11yTest PRIVATE MG_TEST_FO4 NOMINMAX WIN32_LEAN_AND_MEAN)
 target_compile_options(MgA11yTest PRIVATE /W4 /permissive- /utf-8 /Zc:preprocessor)
 set_target_properties(MgA11yTest PROPERTIES
     PREFIX ""
