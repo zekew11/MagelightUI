@@ -5,7 +5,7 @@ Magelight UI itself (the host plugin Magelight.dll, the public API header,
 the Papyrus script, the SDK packages, the example mods and the docs) is
 licensed under the MIT License - see LICENSE.txt. The components below ship
 inside the installer or are compiled into it and carry their own terms.
-Their license texts are installed in SKSE/Plugins/Magelight/license/,
+Their license texts are installed in F4SE/Plugins/Magelight/license/,
 next to a copy of this file; THIRD_PARTY_LICENSES.txt is also at the root
 of the download.
 
@@ -15,7 +15,7 @@ Please see the accompanying NOTICES.md for full text.
 (Ultralight's NOTICES.md is installed as license/Ultralight-NOTICES.md.)
 
 1. Ultralight  https://ultralig.ht
-   Files: SKSE/Plugins/Magelight/Magelight1.dll, Magelight1Core.dll,
+   Files: F4SE/Plugins/Magelight/Magelight1.dll, Magelight1Core.dll,
           MgWCore.dll, resources/ (icudt67l.dat, cacert.pem)
    License: the Ultralight runtime reaches you under the Ultralight End
    User License Agreement (EULA.txt). Magelight's author uses it under the
@@ -38,7 +38,7 @@ Please see the accompanying NOTICES.md for full text.
    License: zlib (the text is in THIRD_PARTY_LICENSES.txt).
    The Ultralight SDK publishes its platform implementations as source
    under the zlib license. Three parts of it are in Magelight:
-   - SKSE/Plugins/Magelight/MagelightGPU.dll is an altered version of the
+   - F4SE/Plugins/Magelight/MagelightGPU.dll is an altered version of the
      SDK's Direct3D 11 reference GPU driver (platform/src/gpu/d3d11). Its
      source, with the changes marked, is the gpu/ folder of the Magelight
      UI repository.
@@ -51,25 +51,23 @@ Please see the accompanying NOTICES.md for full text.
    Ultralight, Inc. and licensed only for use with the Ultralight library.
 
 3. WebKit Web Inspector (the optional DevTools download)
-   Files: SKSE/Plugins/Magelight/inspector/
+   Files: F4SE/Plugins/Magelight/inspector/
    License: BSD 2-Clause, Copyright (C) 2007-2021 Apple Inc. and the
    WebKit contributors; portions under the licenses named in each file.
    Shipped unmodified from the Ultralight 2.0.0-beta.3 SDK.
 
 4. Libraries compiled into Magelight.dll and MagelightGPU.dll. Their
    copyright lines and full license texts are in THIRD_PARTY_LICENSES.txt.
-   - CommonLibVR 4.39.5 (MIT), the MinLL/CommonLibVR continuation of
-     CommonLibSSE-NG  https://github.com/MinLL/CommonLibVR
-   - OpenVR SDK headers, Valve (BSD 3-Clause)
-     https://github.com/ValveSoftware/openvr
+   - CommonLibF4 (MIT), alandtse's continuation of Ryan-rsm-McKenzie's
+     CommonLibF4  https://github.com/alandtse/CommonLibF4
+   - mmio (MIT), a dependency of CommonLibF4
+     https://github.com/Ryan-rsm-McKenzie/mmio
    - {fmt} (MIT)  https://github.com/fmtlib/fmt
    - spdlog (MIT)  https://github.com/gabime/spdlog
    - nlohmann/json (MIT)  https://github.com/nlohmann/json
    - MinHook, with the Hacker Disassembler Engine (BSD 2-Clause)
      https://github.com/TsudaKageyu/minhook
-   - rapidcsv (BSD 3-Clause)  https://github.com/d99kris/rapidcsv
-   - DirectXMath and DirectX Tool Kit's SimpleMath, Microsoft (MIT);
-     DirectXMath is also compiled into MagelightGPU.dll
+   - DirectXMath, Microsoft (MIT), compiled into MagelightGPU.dll
    - The DejaVu Sans font, embedded unmodified in Magelight.dll (Bitstream
      Vera and Arev font licenses; DejaVu changes are in the public domain)
      https://dejavu-fonts.github.io
@@ -81,7 +79,7 @@ Please see the accompanying NOTICES.md for full text.
      (MIT)  https://github.com/facebook/react
    - Vite's module preload helper (MIT)  https://github.com/vitejs/vite
 
-6. SKSE (Skyrim Script Extender)  https://skse.silverlock.org
+6. F4SE (Fallout 4 Script Extender)  https://f4se.silverlock.org
    Not shipped; required at runtime. Its own terms apply.
 
 The SDK packages (@magelight/sdk, @magelight/react, @magelight/vite-plugin,

@@ -1,6 +1,6 @@
 # Magelight UI
 
-**GPU-rendered HTML UI for Skyrim SE/AE/VR mods.** Write your mod's menus, HUD widgets and popups
+**GPU-rendered HTML UI for Skyrim SE/AE/VR mods, and (this `fo4-port` branch) Fallout 4.** Write your mod's menus, HUD widgets and popups
 as web pages; Magelight renders them with Ultralight™ (a WebKit-based engine) straight onto the
 game's own Direct3D device, routes mouse and keyboard to them, and gives you three ways to drive
 them: a `manifest.json` (no code), Papyrus, or C++.
@@ -13,13 +13,19 @@ Data/Magelight/CompassPlus/manifest.json          ← a folder is a mod
 Data/Magelight/CompassPlus/views/hud/index.html   ← any HTML/CSS/JS, or a React build
 ```
 
+> **Fallout 4 (the `fo4-port` branch):** an F4SE plugin for Fallout 4 Anniversary 1.11.x, flat only (Fallout 4 VR is
+> not supported yet). Manifests, the C API and pages work as on Skyrim; the differences are listed in
+> [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) ("Fallout 4: what has been run"), and Papyrus receives host
+> events through F4SE's external events ([docs/PAPYRUS.md](docs/PAPYRUS.md)). Not ready for players: the gamepad
+> layer is not ported, and there is no release yet.
+
 ## Three ways in
 
 | Tier | You write | Best for |
 |---|---|---|
 | **Manifest** — [docs/MANIFEST.md](docs/MANIFEST.md) | `manifest.json` + pages | HUD widgets, static panels, anything a page can do on its own. Zero code, zero DLL, exists from data-load |
-| **Papyrus** — [docs/PAPYRUS.md](docs/PAPYRUS.md) | a script against `Magelight.psc` | Config menus and popups driven from quest/scene logic. Host events arrive as ModEvents |
-| **C++** — [api/MagelightUI_API.h](api/MagelightUI_API.h) | an SKSE plugin | Everything: per-frame data, texture images (render an actor into a page), custom listeners, UI-mode ownership |
+| **Papyrus** — [docs/PAPYRUS.md](docs/PAPYRUS.md) | a script against `Magelight.psc` | Config menus and popups driven from quest/scene logic. Host events arrive as ModEvents (Fallout 4: F4SE external events) |
+| **C++** — [api/MagelightUI_API.h](api/MagelightUI_API.h) | an SKSE (or F4SE) plugin | Everything: per-frame data, texture images (render an actor into a page), custom listeners, UI-mode ownership |
 
 Pages talk to the host through two verbs the host installs on every page — `window.magelight.send`
 and `window.magelight.on` — typed by [`@magelight/sdk`](packages/sdk) with React hooks in
@@ -35,6 +41,7 @@ see a page on screen.
 | Skyrim SE 1.5.97 | SKSE64, Address Library for SKSE Plugins (SE) |
 | Skyrim AE 1.6.x and 1.7.x | SKSE64 (2.3.0 or newer for 1.7.x), Address Library for SKSE Plugins (AE) |
 | Skyrim VR 1.4.15 | SKSEVR, VR Address Library for SKSEVR |
+| Fallout 4 Anniversary 1.11.x (`fo4-port`) | F4SE for that runtime, Address Library for F4SE Plugins |
 
 Every runtime also needs the Microsoft Visual C++ Redistributable 2015-2022 (x64). Without it the
 Ultralight runtime cannot load and no Magelight page appears (the log says
@@ -53,7 +60,7 @@ Ultralight runtime cannot load and no Magelight page appears (the log says
 3. Put any `index.html` at `views/hud/`. Launch: it is on screen; F11 hides and shows it.
 4. `Magelight.log` prints one line per manifest and names every problem with the file and the
    view. It is in `Documents\My Games\Skyrim Special Edition\SKSE\` (`Skyrim VR` on VR,
-   `Skyrim Special Edition GOG` on the GOG edition).
+   `Skyrim Special Edition GOG` on the GOG edition; on Fallout 4, `Documents\My Games\Fallout4\F4SE\`).
 
 For a page that takes input, use `"layer": "panel"` without `clickThrough`; its hotkey then
 opens it in **UI mode** (cursor up, game controls suspended, keyboard to the page; the same key
@@ -168,7 +175,7 @@ keep the notice.
 
 Third-party components keep their own terms, listed in `NOTICES.txt` (with the full license
 texts of the compiled-in libraries in `THIRD_PARTY_LICENSES.txt`); both sit at the root of the
-download and are installed beside the runtime under `SKSE/Plugins/Magelight/license/`:
+download and are installed beside the runtime under `SKSE/Plugins/Magelight/license/` (`F4SE/Plugins/Magelight/license/` on Fallout 4):
 
 - **Ultralight** runtime — reaches players under Ultralight's End User License Agreement
   (`EULA.txt`); Magelight's author uses it under the Ultralight Free License Agreement v2. The
@@ -186,7 +193,8 @@ download and are installed beside the runtime under `SKSE/Plugins/Magelight/lice
 - **Web Inspector** (staged by `build.ps1`, not in the player download) — Apple BSD.
 - Compiled into `Magelight.dll`: CommonLibVR (MinLL's MIT continuation of CommonLibSSE-NG),
   {fmt}, spdlog, nlohmann/json, DirectXMath and DirectXTK — MIT; rapidcsv and the
-  OpenVR headers — BSD 3-Clause; the DejaVu Sans font (Bitstream Vera and Arev font licenses). The
+  OpenVR headers — BSD 3-Clause. The Fallout 4 build compiles in CommonLibF4 (alandtse's, MIT) and
+  mmio (MIT) instead of CommonLibVR, OpenVR, rapidcsv and DirectXTK (`NOTICES.txt` on this branch lists them); the DejaVu Sans font (Bitstream Vera and Arev font licenses). The
   example and test pages carry React (MIT).
 
 Ultralight (c) 2026 Ultralight, Inc. All rights reserved. Ultralight is a trademark of
