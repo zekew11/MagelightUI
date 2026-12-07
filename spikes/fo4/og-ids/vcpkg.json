@@ -1,0 +1,9 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
+  "name": "mg-spike-og",
+  "version-string": "0.1.0",
+  "description": "Magelight Fallout 4 port, NG spike: the seam on 1.10.984",
+  "dependencies": [
+    "commonlibf4"
+  ]
+}
