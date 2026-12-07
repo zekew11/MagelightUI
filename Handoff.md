@@ -586,7 +586,8 @@ throw came back as `Magelight_JSError`, the uncaught timer error was logged, the
 Logs: scratchpad `og/Magelight-og-runA.log`, `-runB.log`, `-runC.log`.
 NG on 1.10.0.4 (2026-12-06): read as NG with the OG-enabled library, DispatchMethodCall at slot 0x2E, 28 natives,
 MgStackTest 16 of 16, ViewDomReady dispatched to the script demo, a quick load; no fault, no new warning (scratchpad
-`ng/Magelight-ng-1.10.0.4.log`). AE on 1.10.0.4: not yet run.
+`ng/Magelight-ng-1.10.0.4.log`). AE on 1.10.0.4 (F4SE 0.7.9): the same checks pass, no fault, no new warning
+(`ng/Magelight-ae-1.10.0.4.log`). 1.10.0.4 is checked on all three runtimes; a soak on NG and OG is still open.
 
 ## Open items carried forward
 
