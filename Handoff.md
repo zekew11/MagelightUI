@@ -616,8 +616,10 @@ MgStackTest 16 of 16, ViewDomReady dispatched to the script demo, a quick load; 
 - **Not run:** the Japanese IME (Phase 4's exit), a plugin's polled key read hidden, another mod's input layer
   against ours (0.5 only), `tools/input-test` with the F4SE path rule.
 - `PlayerInLoadedCell()` is still false (the world-ready fallback is off; F4SE's messages arrived in every run).
-- The React config example (`views/config`) needs Node.js, which is not installed: it logs "page not found".
-- From 0.1: whether `F4SEPlugin_Query` is called on AE.
+- The React config example: Node.js 24 is installed (2026-12-06); `npm ci && npm run build` then `build.ps1
+  -Examples` builds its page (`example Magelight.ReactConfig: built`), and it is deployed to all three installs.
+- From 0.1, settled: F4SE 0.7.x never calls `F4SEPlugin_Query` (its loader reads `F4SEPlugin_Version` only); 0.6.23
+  (Old-Gen) calls only Query and Load. Magelight exports both (1.10.0.3).
 - The 1.7 s first-frame stall in the AMD driver, seen once (not seen in Phase 8's five launches). The stack
   guarantee with Buffout 4 AE + CrashLoggerAE: none (Phase 8 run 5).
 
