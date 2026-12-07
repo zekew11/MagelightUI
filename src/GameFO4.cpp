@@ -11,12 +11,15 @@
 
 #include "Game.h"
 #include "MagelightGameTask.h"
+#include "PathTextCore.h"
 
 #include <algorithm>
 #include <atomic>
 #include <climits>
 #include <cstdio>
 #include <cstring>
+#include <cwchar>
+#include <filesystem>
 #include <initializer_list>
 #include <mutex>
 #include <string>
@@ -232,7 +235,29 @@ namespace Magelight::Game
 
         // ── The menu open/close events ──
 
-        // The code at an id, checked against its first bytes; 0 (logged) when either fails.
+        // Where a jump another plugin patched over a function's start goes, or 0 when the code does not start with
+        // one of the patches hook libraries write: jmp rel32 (E9), mov rax, imm64; jmp rax (48 B8 .. FF E0),
+        // mov r11, imm64; jmp r11 (49 BB .. 41 FF E3), jmp [rip+0] with the address after it (FF 25 00000000).
+        std::uintptr_t PatchedJumpTarget(std::uintptr_t at) noexcept
+        {
+            __try {
+                const auto* c = reinterpret_cast<const std::uint8_t*>(at);
+                if (c[0] == 0xE9) return at + 5 + static_cast<std::intptr_t>(*reinterpret_cast<const std::int32_t*>(c + 1));
+                if (c[0] == 0x48 && c[1] == 0xB8 && c[10] == 0xFF && c[11] == 0xE0)
+                    return *reinterpret_cast<const std::uintptr_t*>(c + 2);
+                if (c[0] == 0x49 && c[1] == 0xBB && c[10] == 0x41 && c[11] == 0xFF && c[12] == 0xE3)
+                    return *reinterpret_cast<const std::uintptr_t*>(c + 2);
+                if (c[0] == 0xFF && c[1] == 0x25 && *reinterpret_cast<const std::int32_t*>(c + 2) == 0)
+                    return *reinterpret_cast<const std::uintptr_t*>(c + 6);
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+            }
+            return 0;
+        }
+
+        // The code at an id, checked against its first bytes; 0 (logged) when either fails. A function another
+        // plugin hooked at its start (Buffout 4's MemoryManager patch puts a jump over Allocate and Deallocate) is
+        // taken as it is, logged with the module the jump goes to: the game calls it through that hook too. Never
+        // for a prologue that starts with a jump of its own (~BSFixedString on AE): there it is the check.
         std::uintptr_t ResolveCode(const char* what, std::uint64_t id, std::initializer_list<std::uint8_t> prologue) noexcept
         {
             const std::uintptr_t at = Resolve(what, id);
@@ -240,6 +265,22 @@ namespace Magelight::Game
             std::size_t i = 0;
             for (const std::uint8_t b : prologue) {
                 if (reinterpret_cast<const std::uint8_t*>(at)[i] != b) {
+                    const std::uintptr_t target = PatchedJumpTarget(at);
+                    if (target && *prologue.begin() != 0xE9) {
+                        wchar_t path[MAX_PATH]{};
+                        HMODULE mod = nullptr;
+                        if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                                                   GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                reinterpret_cast<LPCWSTR>(target), &mod))
+                            GetModuleFileNameW(mod, path, MAX_PATH);
+                        const wchar_t* name = std::wcsrchr(path, L'\\');
+                        try {
+                            MgLog::info("Magelight: Fallout 4 seam: {} (id {}) is hooked at its start (a jump to {:#x} in "
+                                        "{}) - called through the hook", what, id, target,
+                                path[0] ? PathText::ToUtf8(std::filesystem::path(name ? name + 1 : path)) : std::string("no module"));
+                        } catch (...) {}
+                        return at;
+                    }
                     try {
                         MgLog::error("Magelight: Fallout 4 seam: {} (id {}) does not start as expected (byte {}) - off", what, id, i);
                     } catch (...) {}
