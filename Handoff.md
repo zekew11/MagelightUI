@@ -458,7 +458,7 @@ MgSpikeOG, and MgSpikeD7 with its esp and scripts. Nothing draws until a hotkey 
 
 `F4SE\Plugins\Magelight\Magelight.json` in each: `{ "demoViews": false, "hotkeys": { "MgStackTest/test": "F7" } }`
 (AE's also has `"memoryLogMinutes": 5`); F8 is the ReactConfig example's panel. (Until 2026-12-07 the stack tests were
-rebound to F8, where ReactConfig, registered first, won and MgStackTest had no key.) 1.10.0.7 is deployed in all three. Test settings go in the mod's copy, never the Documents folder, and are put back after a run.
+rebound to F8, where ReactConfig, registered first, won and MgStackTest had no key.) 1.10.0.8 is deployed in all three. Test settings go in the mod's copy, never the Documents folder, and are put back after a run.
 
 Deploy (games closed): copy `C:\b\mgl\stage\*` into each mod, keeping its `Magelight.json`; the test plugins
 (`C:\b\mgl\tools\*\ingame\*.dll`, built with `cmake -DMG_TEST_PLUGINS=ON`) and the Badge example only when a
