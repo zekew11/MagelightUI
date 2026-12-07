@@ -17,8 +17,29 @@ spike found). The project rules are in `CLAUDE.md`.
 | 7 Papyrus, manifest, sounds and messages | done 2026-12-06 |
 | D7 events to Papyrus | done 2026-12-06 (F4SE external events) |
 | 8 composite modes and compatibility | done 2026-12-06 (ENB, ReShade, upscalers, frame generation, Smooth Motion, overlays: untested, listed so) |
-| 9 hardening and tests | done 2026-12-06; a one-hour soak run (the two-hour one is still open) |
-| **10 docs, header and release** | **in progress**: docs, notices, version done; `/code-review` deferred to a fresh session; release waits on D5 |
+| 9 hardening and tests | done 2026-12-06; a one-hour soak run on AE (the longer one, with a New Game and hibernation, is still open) |
+| 10b Next-Gen 1.10.984 | done 2026-12-06 (1.10.0.2; re-checked on 1.10.0.4) |
+| 10c Old-Gen 1.10.163 | done 2026-12-06 (1.10.0.3, 1.10.0.4) |
+| **10 docs, header and release** | **in progress**: docs (three runtimes), notices, version, packaging (`Magelight-FO4-<ver>.zip`) done; `/code-review` deferred to a fresh session; release waits on D5 and on a decision about Phase 5 |
+
+## Next session
+
+The build is **1.10.0.4**, one DLL for AE 1.11.240, NG 1.10.984 and OG 1.10.163, deployed to all three MO2
+instances (see "Deployed right now"). Every kit passed on all three today. In order:
+
+1. **`/code-review` over the branch** in a fresh session (the user deferred it twice for budget). New since any
+   review: Phase 10b / 10c (the seam's `RuntimeId`s, `F4SEPlugin_Query`, CommonLibF4 built with
+   `ENABLE_FALLOUT_F4`, the OG Papyrus dispatch and its SEH frame inside F4SE's callback, `NoteLoadBegun`), commits
+   `c5db3c2` .. `7f3b3b5`. A smaller pass over those alone does not replace the whole-branch review.
+2. **D5, and Phase 5's place in the release** (the user asks Severause): whether the Ultralight permission covers a
+   Fallout 4 build on all three runtimes, who publishes, a copy of the permission; and whether a first release may
+   ship keyboard and mouse only (Phase 5, the gamepad, needs a real XInput pad the user does not have).
+3. **Soaks** (the user plays; Claude reads the logs): NG and OG one session each; on AE the open part (a New Game, a
+   view that hibernates: no deployed mod sets one).
+4. **Compatibility runs** the user can do: ENB, ReShade, an upscaler / frame generation, the Steam overlay or RTSS
+   (docs/TROUBLESHOOTING.md lists each as untested, with the log line that names it).
+5. After 1 and 2: bump the version, finish the CHANGELOG, `npm ci && npm run build`, `build.ps1 -Clean -Examples`,
+   `tools\package.ps1 -Version <ver>`, the Nexus page titled Magelight-FO4, then push and open the PR (RELEASING.md).
 
 ### Phase 9 (done 2026-12-06, the soak deferred)
 
@@ -366,24 +387,28 @@ Carried from Phase 2 (still open unless marked):
 
 ## Decisions in force
 
-- **D1:** AE 1.11.x first (1.11.240 on this machine); backwards compatibility in Phase 10b.
-- **D2:** alandtse/CommonLibF4 (MIT) at `15f504ea`, through the vcpkg overlay port `ports/commonlibf4` with two
-  patches: 0001 exact-match ID lookup and `try_id2offset`, 0002 AE runtime detection (`REL::Module::IsAE()`).
-  Every address lives in our game seam with AE IDs, never in a library inline function. Fork alandtse in Phase 10b.
+- **D1:** done: AE 1.11.240, NG 1.10.984 and OG 1.10.163, one DLL (Phase 10b / 10c). Other builds are not declared.
+- **D2:** alandtse/CommonLibF4 (MIT) at `15f504ea`, through the vcpkg overlay port `ports/commonlibf4` (port-version 2,
+  built with `ENABLE_FALLOUT_F4` and `ENABLE_FALLOUT_NG`) with three patches: 0001 exact-match ID lookup and
+  `try_id2offset`, 0002 AE runtime detection (`REL::Module::IsAE()`), 0003 AE's MemoryManager getter. Every address
+  lives in our game seam as a `RuntimeId` (AE, NG, OG ids), never in a library inline function; the fork was not
+  needed.
   Never use GPL code: libxse/commonlibf4 (after 40a93f69), commonlib-shared, LucaDotGit, Dear-Modding-FO4 and
   FalloutCascadia are all excluded. ianpatt/f4se is read for facts only, never copied.
 - **D3:** VR deferred until the flat plugin is complete. **D4:** as recommended. **D5:** the user is in contact with
-  Severause. **D6:** keep `Magelight.dll`, `Magelight_RequestApi` and the manifest folder; versions start at
-  `1.10.0.0-fo4`. **D7:** deferred.
+  Severause. **D6:** keep `Magelight.dll`, `Magelight_RequestApi` and the manifest folder; versions are four numbers
+  (1.10.0.4 now); the mod's name for players is **Magelight-FO4** (the zips, the Nexus page, the installed mod).
+  **D7:** done: F4SE external events.
 
 ## How we work (from the user)
 
 - Work on branch `fo4-port`. **Commit locally, never push** unless asked. `origin` is the user's fork
   (zekew11/MagelightUI) and `upstream` is Severause's: run `git remote -v` before any push.
 - Commit messages: no double quotes; end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
-- Spikes deploy into the MO2 mod **"Magelight-FO4"**
-  (`%LOCALAPPDATA%\ModOrganizer\Fallout 4\mods\Magelight-FO4\F4SE\Plugins`), never the Steam Data folder.
-  Deploy only with the game closed.
+- Builds and spikes deploy into the MO2 mod **"Magelight-FO4"** of each instance: `%LOCALAPPDATA%\ModOrganizer\Fallout 4`
+  (AE), `Fallout 4-NG`, `Fallout 4-OG` (`...\mods\Magelight-FO4\`), never a game's Data folder. Deploy only with the
+  games closed (`Get-Process Fallout4`); rename or add MO2 mods only with MO2 closed (`Get-Process ModOrganizer`).
+  All three games log to the same `Documents\My Games\Fallout4\F4SE`: copy a log before the next launch.
 - Claude can't play the game: give the user a short numbered play script, then read the log yourself.
 - The user handles outside contact (alandtse, Severause).
 
@@ -393,7 +418,13 @@ Carried from Phase 2 (still open unless marked):
   It builds into `C:\b\fo4spike\<dir>`, uses vcpkg at `C:\vcpkg` and triplet `x64-windows-static`, and refuses to
   deploy while Fallout4 runs.
 - **Spike logs:** `Documents\My Games\Fallout4\F4SE\MgSpikeNN.log`.
-- **Game:** `E:\SteamLibrary\steamapps\common\Fallout 4\Fallout4.exe` (1.11.240), with F4SE 0.7.9.
+- **Games:** AE `E:\SteamLibrary\steamapps\common\Fallout 4\Fallout4.exe` (1.11.240, F4SE 0.7.9); NG
+  `E:\Games\Fallout4-NG` (1.10.984, F4SE 0.7.2, Buffout 4 NG); OG `E:\Games\Fallout4-OG` (1.10.163 by Simple Fallout 4
+  Downgrader, F4SE 0.6.23, Backported Archive2 Support System, Buffout 4 1.28.6). Both NG and OG exes are Steam-DRM
+  encrypted on disk: read their code in game (`spikes/fo4/ng-ids`, `spikes/fo4/og-ids`).
+- **Node.js 24.22.3** (`C:\Program Files\nodejs`, installed 2026-12-06): `npm ci && npm run build` builds the
+  packages and the ReactConfig example's page. It rewrites `package-lock.json`'s `"peer": true` lines: check out the
+  file again, the dependencies do not change.
 - **Address Library:** `...\mods\Address Library for F4SE Plugins\F4SE\Plugins\version-1-11-240-0.bin`.
 - **RTTI scanner:** `python -I spikes\fo4\tools\rtti_scan.py <exe> <bin> <regex> [--slots N]`. It lists class
   vtables with their AE IDs and slot targets, and is how the 0.3 vtable IDs were found. Use it next for CursorMenu
@@ -417,20 +448,21 @@ Carried from Phase 2 (still open unless marked):
 
 ## Deployed right now
 
-The D7 build (built with `build.ps1 -Examples`) is in the MO2 mod "Magelight-FO4": `F4SE\`,
-`Interface\`, `Magelight\` (the example manifest mods), `Scripts\` (`Magelight.pex`, `MagelightScriptDemo.pex`,
-`MagelightScriptDemoQuest.pex`) and `MagelightScriptDemo.esp` at the mod's root (the user enables it in MO2). The D7 spike
-(`MgSpikeD7.dll`, its scripts and `MgSpikeD7.esp`) is there too; it only answers its own test events.
-The deployed Badge manifest is the repo's again. `F4SE\Plugins\Magelight\Magelight.json` in that mod is `{ "demoViews": true }` (the runtime-dir fallback,
-used because there is no `My Games\Fallout4\F4SE\Magelight.json`; keep test settings in the mod, not the Documents
-folder, and put them back after a run). Test-only manifest edits go on the deployed copy, never the repo's.
+**1.10.0.4** in the MO2 mod "Magelight-FO4" of all three instances (AE, NG, OG): `F4SE\` (Magelight.dll and the
+runtime), `Interface\`, `Scripts\` (`Magelight.pex`, the script demo's two), `MagelightScriptDemo.esp` at the root
+(ticked in each), and `Magelight\`: `Magelight.CppPanel`, `Magelight.InspectTarget`, `Magelight.ReactConfig` (with its
+page now), `Magelight.ScriptDemo`, and the kits `MgStackTest` (F8) and `MgLoadTest` (F10). Removed at the user's
+request (2026-12-06), all still in the build output: MgPageRootTest (the PASS boxes) and its data, MgA11yTest, the
+`Magelight.Badge` example (the clock badge and the F6 / F7 / F11 panel the earlier play scripts used), MgSpikeNG,
+MgSpikeOG, and MgSpikeD7 with its esp and scripts. Nothing draws until a hotkey or a `cgf` command.
 
-Deploy (game closed, `Get-Process Fallout4`): robocopy `C:\b\mgl\stage\F4SE`, `\Interface`, `\Magelight` and `\Scripts` into
-the mod's folders of the same names (`/E`; exit codes 1-3 are success), keeping the mod's `Magelight.json`, and the
-stage's `*.esp` into the mod's root; then
-compare `Magelight.dll`'s hash with the stage's. The demo hotkeys: Page Up the app (UI mode), F6 the example badge,
-F7 the example panel (a text box), Home the example drawer (it takes Home from AAF, whose default key it is), F11
-the note.
+`F4SE\Plugins\Magelight\Magelight.json` in each: `{ "demoViews": false, "hotkeys": { "MgStackTest/test": "F8" } }`
+(AE's also has `"memoryLogMinutes": 5`). The ReactConfig example also wants F8: the stack tests win, move one before
+testing it. Test settings go in the mod's copy, never the Documents folder, and are put back after a run.
+
+Deploy (games closed): copy `C:\b\mgl\stage\*` into each mod, keeping its `Magelight.json`; the test plugins
+(`C:\b\mgl\tools\*\ingame\*.dll`, built with `cmake -DMG_TEST_PLUGINS=ON`) and the Badge example only when a
+test needs them. The MO2 files the rename touched are backed up in the scratchpad (`mo2-backup\`).
 
 ## More tools
 
@@ -625,7 +657,8 @@ MgStackTest 16 of 16, ViewDomReady dispatched to the script demo, a quick load; 
 
 ## Commits on `fo4-port` (local only)
 
-See `git log` (nothing pushed; the branch is 60 commits ahead, counting this one, of `origin/fo4-port`). Phase 1: the seam
+See `git log` (nothing pushed: the branch is ahead of `origin/fo4-port`, which is the user's fork; `upstream` is
+Severause's). Today, Phase 10b / 10c and the release prep: `c5db3c2` .. `7f3b3b5`. Phase 1: the seam
 (`09a22b8` .. `365c524`), the switch (`42e0803`), Phase 1 done (`bbdb912`). Phase 2: the renderer and menu stack
 (`c02889a`), the menu events and main-menu world-ready (`abda524`, `0b79a8e`). Phase 3: the engine menus (`73443d5`),
 input stages and cursor (`c5f7aea`, `1454945`), the keyboard mute and closing key (`44f9154` .. `2985f20`), controls
