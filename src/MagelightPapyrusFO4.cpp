@@ -19,6 +19,8 @@
 #include <F4SE/F4SE.h>
 #include <RE/Bethesda/ActiveEffect.h>   // BSScriptUtil.h names ActiveEffect without including it
 #include <RE/Bethesda/BSScriptUtil.h>
+#include <RE/Bethesda/FunctionArgs.h>       // Old-Gen: the game's own argument functor (shad0wshayd3, MIT)
+#include <RE/Bethesda/SendPapyrusEvent.h>   // Old-Gen: DispatchMethodCallOG
 
 #include "Game.h"
 #include "Magelight.h"
@@ -82,25 +84,52 @@ namespace Magelight::Papyrus {
             std::int32_t                   view;
             int                            found = 0;
             int                            accepted = 0;
+            DWORD                          fault = 0;   // the first fault a dispatch raised (0: none)
         };
 
+        // One call. NG and AE: the VM takes a std::function, which captures the arguments by value (it may outlive
+        // this frame). OG: NG changed the parameters, and OG's VM takes the game's own msvc::function, made by the
+        // game from a FunctionArgs (CommonLibF4's FunctionArgs.h / SendPapyrusEvent.h); calling OG's VM with a
+        // std::function faulted inside it (Phase 10c, 2026-12-06).
+        bool DispatchOne(Delivery* d, std::uint64_t handle, const char* script, const char* callback)
+        {
+            const Str_t obj(script ? script : ""), fn(callback ? callback : "");
+            if (REL::Module::IsF4()) {
+                ::Papyrus::FunctionArgs args(d->vm, Str_t(*d->str), d->view);
+                return ::Papyrus::detail::DispatchMethodCallOG(d->vm, handle, obj, fn, args.get(), nullptr);
+            }
+            const std::string str = *d->str;
+            const std::int32_t view = d->view;
+            return d->vm->DispatchMethodCall(
+                handle, obj, fn,
+                [str, view](RE::BSScrapArray<RE::BSScript::Variable>& out) {
+                    out = RE::BSScript::detail::PackVariables(Str_t(str), view);
+                    return true;
+                },
+                nullptr);
+        }
+
+        // An SEH frame of its own (no objects with destructors here): a fault in the call ends that call, inside
+        // F4SE's callback, so F4SE's frames return normally and give back the registrations lock they hold. A guard
+        // further out (the v4 sink's) unwound past them and left it held: the next load waited on it for good.
+        int GuardedDispatch(Delivery* d, std::uint64_t handle, const char* script, const char* callback) noexcept
+        {
+            __try {
+                return DispatchOne(d, handle, script, callback) ? 1 : 0;
+            } __except (d->fault = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
+                return -1;
+            }
+        }
+
         // F4SE calls this for each registration of the event, inside GetExternalEventRegistrations (its lock held):
-        // nothing here may throw back into F4SE.
+        // nothing here may throw or fault back into F4SE.
         void F4SEAPI OnRegistrant(std::uint64_t handle, const char* script, const char* callback, void* data) noexcept
         {
             auto* d = static_cast<Delivery*>(data);
             ++d->found;
+            if (d->fault) return;   // one fault: no more calls in this delivery
             try {
-                const std::string str = *d->str;
-                const std::int32_t view = d->view;
-                if (d->vm->DispatchMethodCall(
-                        handle, Str_t(script ? script : ""), Str_t(callback ? callback : ""),
-                        [str, view](RE::BSScrapArray<RE::BSScript::Variable>& out) {
-                            out = RE::BSScript::detail::PackVariables(Str_t(str), view);
-                            return true;
-                        },
-                        nullptr))
-                    ++d->accepted;
+                if (GuardedDispatch(d, handle, script, callback) > 0) ++d->accepted;
             } catch (...) {}
         }
 
@@ -120,6 +149,13 @@ namespace Magelight::Papyrus {
             }
             Delivery d{ vm, &str, view };
             papyrus->GetExternalEventRegistrations(name, &d, OnRegistrant);
+            if (d.fault) {
+                // Past F4SE's lock. The VM may hold state the fault left behind, so no later event is delivered.
+                s_vm.store(nullptr);
+                MgLog::error("Magelight[papyrus]: calling a script for '{}' faulted (0x{:08X}) - host events no longer reach "
+                             "scripts this session", name, d.fault);
+                return;
+            }
             static std::mutex s_mx;
             static std::set<std::string> s_logged;
             {
