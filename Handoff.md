@@ -515,7 +515,12 @@ demo's four external events were each delivered to its one registered script thr
 JS_mlDemoSend, UIModeExited, JSResult), with the notifications the user saw. AE re-run on 1.10.0.2 (F4SE 0.7.9):
 MgStackTest 16 of 16, the panel, three loads with no stall report (1.10.0.1's fix; 8 of 16 loads reported before).
 No fault and no new warning in any of them. Logs: scratchpad `ng/Magelight-ng2.log`, `Magelight-ae-1.10.0.2.log`.
-Not yet on NG: MgLoadTest, the "ui" and "auto" composites, a soak.
+NG runs A and B (2026-12-06): `"composite": "ui"` drew in the UI pass with the Pip-Boy and Pause Menu over it;
+MgLoadTest on the page thread kept the game thread at 0.06-0.14 ms a frame for script 2-20 ms and layout (the page
+at 49 frames/s at 20 ms), and Hang froze only the pages (the watchdog's 5 s report with the page thread's stack),
+Escape gave the controls back. `"auto"` drew at Present; alt-tab kept the badge; `Throw`: the EvalAsync throw came
+back as `Magelight_JSError` (no subscriber), the uncaught timer error was logged, the page answered after. No new
+warning. Logs: scratchpad `ng/Magelight-ng-runA.log`, `-runB.log`. Not yet on NG: a soak, `pageThread` off.
 
 ## Open items carried forward
 
