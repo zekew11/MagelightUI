@@ -14,8 +14,12 @@ letter (`I`, `W`, `E`) and the thread id.
 
 ## Fallout 4 (the `fo4-port` branch): what has been run
 
-On Fallout 4 the log is `Documents\My Games\Fallout4\F4SE\Magelight.log`. Runs are on Fallout 4 AE 1.11.240 with
-F4SE 0.7.9, one PC (3440x1440, Windows 10). "Untested" means nobody has run it yet: the right column says what
+On Fallout 4 the log is `Documents\My Games\Fallout4\F4SE\Magelight.log`; its second line names the runtime
+(`Fallout 4 AE 1.11.240.0, F4SE 0.7.9.0`, `NG`, `OG`). Runs are on one PC (3440x1440, Windows 10): the table below on
+AE 1.11.240 with F4SE 0.7.9; Next-Gen 1.10.984 (F4SE 0.7.2) and Old-Gen 1.10.163 (F4SE 0.6.23, a downgraded install
+with Backported Archive2 Support System) each passed the in-game kits, Papyrus events, a quick load and the `ui`,
+`engine` and `auto` composites, with no overlay, ENB or upscaler. On another build, F4SE's own `f4se.log` says
+Magelight was reported incompatible, and no Magelight.log line is written. "Untested" means nobody has run it yet: the right column says what
 Magelight's detection should do there and which log line says so; a report of what really happens is welcome.
 
 `composite` is `Magelight.json`'s setting (default `auto`). On Fallout 4 the UI pass is the `MagelightOverlay`

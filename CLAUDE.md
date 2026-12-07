@@ -6,8 +6,9 @@ through our own driver DLL, composites views over the game, routes input, and
 exposes a versioned C ABI (`api/MagelightUI_API.h`) that other SKSE plugins consume. The
 first consumer is SeverActions; the goal is a public framework.
 
-**This branch (`fo4-port`) builds the Fallout 4 port only**: an F4SE plugin for Anniversary 1.11.x (flat; Fallout 4
-VR is deferred, PortingPlan.md D3), on `alandtse/CommonLibF4` (MIT; never include `RE/Fallout.h`, and no GPL code:
+**This branch (`fo4-port`) builds the Fallout 4 port only**: an F4SE plugin for Anniversary 1.11.240, Next-Gen
+1.10.984 and Old-Gen 1.10.163, one DLL (flat; Fallout 4 VR is deferred, PortingPlan.md D3; every seam address but a
+vtable is a `RuntimeId` with an id per runtime, and Old-Gen's F4SE 0.6.23 loads through `F4SEPlugin_Query`), on `alandtse/CommonLibF4` (MIT; never include `RE/Fallout.h`, and no GPL code:
 libxse after May 2025, commonlib-shared; ianpatt/f4se is read for facts, never copied). Every engine call goes
 through the seam (`src/Game.h`, `src/GameFO4.cpp`, docs/FO4_SEAM.md); `Magelight.cpp` keeps Skyrim's wording
 where the rule is shared, and each invariant below that differs carries a **Fallout 4** note. Skyrim's sources
@@ -252,7 +253,8 @@ build.ps1                   build → C:\b\mgl (or MG_BUILD_DIR), stage → <tha
   default to the same stage, so a second checkout can build without the shared directory.
 - Frontend: `cd frontend && npm run build` → `views/app/` (committed; DLL build needs no node).
 - Deploy the stage to your test targets, game closed (`Get-Process Fallout4`): on this branch only into the MO2
-  mod `Magelight FO4 Spikes` (`%LOCALAPPDATA%\ModOrganizer\Fallout 4\mods\...`), never the game's Data folder;
+  mod `Magelight FO4 Spikes` of each instance (`%LOCALAPPDATA%\ModOrganizer\Fallout 4\mods\...` for AE, `Fallout 4-NG`
+  and `Fallout 4-OG` for the Next-Gen and Old-Gen installs), never a game's Data folder;
   examples' `.esp` files go to the mod root. Zip: `tools\package.ps1 -Version <ver> -Suffix -dev`
   (never `Compress-Archive`: it writes `\` into entry names). The Papyrus compile needs the Creation Kit's compiler
   and F4SE's full script sources (`<game>\Data\Scripts\Source`, or `MAGELIGHT_F4SE_SCRIPTS`).

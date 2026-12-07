@@ -75,7 +75,8 @@ The **"added in"** column is the version to put in `minHost` (manifest) /
 
 ## 1.10.0.0-fo4 - Unreleased (the `fo4-port` branch)
 
-The first Fallout 4 build: upstream 1.10.0 as an F4SE plugin for Fallout 4 Anniversary 1.11.x, flat only. Its
+The first Fallout 4 build: upstream 1.10.0 as an F4SE plugin for Fallout 4 Anniversary 1.11.240, Next-Gen 1.10.984
+and Old-Gen 1.10.163 (one DLL for all three, from 1.10.0.4), flat only. Its
 version has a fourth number, which counts Fallout 4 builds on the upstream version the first three name;
 `hostVersionNumber` and `minHost` read the first three, so a mod gates on upstream features as on Skyrim. The
 porting plan is PortingPlan.md; what has been run in game is in docs/TROUBLESHOOTING.md.
@@ -87,6 +88,9 @@ porting plan is PortingPlan.md; what has been run in game is in docs/TROUBLESHOO
   for as long as the page holds them, and gives back only what it turned off. Hotkeys do not open over the
   Pip-Boy, terminals, containers, the console or other menus that take input.
 - **The world can pause or freeze behind a page**, as on Skyrim (`hotkeyPause`, `freezeWorld`).
+- **Three runtimes.** Anniversary 1.11.240 (F4SE 0.7.9), Next-Gen 1.10.984 (F4SE 0.7.2) and Old-Gen 1.10.163
+  (F4SE 0.6.23) each pass the in-game kits: pages, UI mode, input, the stack and load tests, Papyrus events and the
+  three composites. Other builds are not loaded (F4SE reports Magelight incompatible).
 - Tested with ENB, ReShade, upscalers, frame generation and overlays: **not yet** (docs/TROUBLESHOOTING.md lists
   each as untested). No gamepad support yet, and no Fallout 4 VR.
 
@@ -111,6 +115,17 @@ porting plan is PortingPlan.md; what has been run in game is in docs/TROUBLESHOO
 - The focus and overlay menus are the game's own IMenu over a generated ActionScript 3 movie; the controls are one
   input-enable layer of Magelight's; the keyboard is muted at `BSPCKeyboardDevice::Poll` while a page has it.
 - The page thread, the page fiber and pages on the game's stack all pass the in-game stack and load kits.
+- **Per-runtime addresses (1.10.0.2-1.10.0.4).** Each address but the vtables (which keep their ids) has an AE,
+  NG and OG id, chosen by the game's version; the NG and OG ids were found or checked in game by read-only spike
+  plugins (`spikes/fo4/ng-ids`, `spikes/fo4/og-ids`), as both exes are Steam-encrypted on disk. CommonLibF4 is built
+  with its Old-Gen ids on too. Old-Gen's F4SE 0.6.23 loads plugins through `F4SEPlugin_Query`, which Magelight now
+  exports beside `F4SEPlugin_Version`.
+- **Papyrus on Old-Gen (1.10.0.4).** Old-Gen's `DispatchMethodCall` takes the game's own argument functor (Next-Gen
+  changed its parameters); calling it the Next-Gen way faulted. Each call to a script now runs in a guard of its own
+  inside F4SE's callback: a fault there ends script delivery for the session with a log line, where before the
+  guard outside F4SE left F4SE's registrations lock held and the next load hung.
+- **No stall reports at quick loads (1.10.0.1).** F4SE sends the load's start off the main thread, and the host acts
+  on it only after the load, so the stall watchdog took the gap as a stall; it now skips a gap a load began in.
 
 ## 1.10.0 - Unreleased
 

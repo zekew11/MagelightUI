@@ -40,7 +40,7 @@ confirmed against the game. Phase 0 exists to confirm or correct them before any
 
 | # | Decision | Status |
 |---|---|---|
-| D1 | Which Fallout 4 runtimes: Old-Gen 1.10.163, Next-Gen 1.10.984, Anniversary 1.11.x | **Decided.** The first build targets **Anniversary 1.11.x** only, through the F4SE Address Library. Later builds explore backwards compatibility (Next-Gen 1.10.984, then Old-Gen 1.10.163), as a separate step after the flat plugin works on AE. |
+| D1 | Which Fallout 4 runtimes: Old-Gen 1.10.163, Next-Gen 1.10.984, Anniversary 1.11.x | **Done (2026-12-06).** The first build targeted **Anniversary 1.11.240** only, through the F4SE Address Library; 1.10.0.2 added Next-Gen 1.10.984 and 1.10.0.4 Old-Gen 1.10.163, one DLL for the three (Phase 10b; Handoff.md has the id tables and the runs). The seam keeps the per-runtime ids (`RuntimeId`); the library fork of section 2.2 item 5 was not needed. Earlier AE updates (1.11.137 to 1.11.221) are not declared. |
 | D2 | Which CommonLibF4 fork | **Decided: `alandtse/CommonLibF4` (MIT), patched in its overlay port; fork at the end** (sections 2.1, 2.2). Pin an alandtse commit as an overlay port (as is done today) with two small patches: an exact-match ID check on flat, and AE classified as its own runtime. Magelight's own addresses (AE IDs, and NG IDs where known) live in the game seam (`src/GameFO4.cpp`, Phase 1.4), not in the library. Fork alandtse only at the end, when D1's backwards compatibility or upstreaming makes it worth it: the seam's IDs move into the library classes then. Pinning libxse is ruled out: its REL layer is GPL. The rule stays **MIT** at the pinned commit (as `ports/commonlibsse-ng/portfile.cmake` applies: no GPL code goes into the plugin), with VS 2026 + vcpkg builds. |
 | D3 | Fallout 4 VR | **Deferred until the flat plugin is complete.** Keep the VR sources in the tree but out of the build, so upstream VR fixes still merge. |
 | D4 | Repository strategy | **Decided (as recommended).** Convert in place on this branch (Fallout 4 only), and move engine calls behind a thin seam (`src/Game*.cpp/.h`, Phase 1.4). Then `Magelight.cpp` changes little compared with upstream, and upstream fixes to the game-agnostic logic keep merging. No single binary for both games: there are 580 `RE::` uses in `Magelight.cpp` alone, and the two engines' rules would interleave. |
@@ -359,7 +359,7 @@ a log line.
 - Run `/code-review` over the branch. `tools/check_abi.py` must pass with no ABI change.
 - Release only after D5 is confirmed in writing.
 
-### Phase 10b (later): backwards compatibility (D1)
+### Phase 10b: backwards compatibility (D1) — done 2026-12-06 (Handoff.md Phase 10b / 10c)
 - Fork `alandtse/CommonLibF4` (section 2.2, item 5): the AE ID slot, the seam's IDs moved into the library classes,
   AE RTTI / vtable tables, and patches 1 and 2 folded in.
 - Next-Gen 1.10.984, then Old-Gen 1.10.163: per-runtime IDs and layouts, and the byte checks of risk 5. Re-run

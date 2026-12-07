@@ -108,9 +108,19 @@ F4SE_EXPORT constinit auto F4SEPlugin_Version = []() noexcept {
     data.PluginName("MyMod");
     data.UsesAddressLibrary(true);
     data.IsLayoutDependent(true);
-    data.CompatibleVersions({ F4SE::RUNTIME_1_11_240 });   // the Anniversary runtimes your build supports
+    data.CompatibleVersions({ F4SE::RUNTIME_1_10_984, F4SE::RUNTIME_1_11_240 });   // the runtimes your build supports
     return data;
 }();
+
+// Old-Gen 1.10.163 only: F4SE 0.6.23 never reads F4SEPlugin_Version, it calls this, then F4SEPlugin_Load (no
+// preload). F4SE 0.7.x never calls it, so one DLL can carry both.
+F4SE_EXPORT bool F4SEPlugin_Query(const F4SE::QueryInterface* f4se, F4SE::PluginInfo* info)
+{
+    info->infoVersion = F4SE::PluginInfo::kVersion;
+    info->name = "MyMod";
+    info->version = 1;
+    return !f4se->IsEditor() && f4se->RuntimeVersion() == F4SE::RUNTIME_1_10_163;
+}
 
 F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* f4se)
 {
@@ -124,6 +134,11 @@ F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* f4se)
   `AddTask` of your own may run off the main thread. `PostGameTask` and `GameThread` events never do: the host
   holds what lands elsewhere for the main thread's next frame. Never post a task from inside itself again: F4SE
   drains the queue until it is empty, so the main thread spins for good.
+- **Runtimes.** Magelight runs on Anniversary 1.11.240, Next-Gen 1.10.984 and Old-Gen 1.10.163; the C API is the
+  same on all three. Your own engine addresses are your plugin's: build CommonLibF4 with both `ENABLE_FALLOUT_F4` and
+  `ENABLE_FALLOUT_NG` if you call its RE functions on Old-Gen, or they ask the Old-Gen address library for Next-Gen
+  ids. On Old-Gen, a Papyrus `DispatchMethodCall` takes the game's own argument functor (CommonLibF4's
+  `RE/Bethesda/SendPapyrusEvent.h`, `DispatchMethodCallOG`), not a `std::function`.
 - **Paths.** The runtime is `Data\F4SE\Plugins\Magelight\`, the log `My Games\Fallout4\F4SE\Magelight.log`, and
   `AddPageRoot` refuses `Data\F4SE` and `Data\F4SE\Plugins` where Skyrim's refuses the SKSE folders.
 - **Hotkeys** are refused over any menu that takes input (the Pip-Boy, terminals, containers, the console), not

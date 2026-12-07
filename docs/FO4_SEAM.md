@@ -11,8 +11,8 @@ upstream stays small. Delete this file when Phase 1 is done; its design notes go
     flag, the swapchain, a HUD message, ...). Value types only (`enum class`, small structs, `std::string_view`).
   - `namespace GameHost`: what the engine tells the host (Cancel reached the focus menu, the game closed it, a
     menu opened, an input event, the overlay's PostDisplay ...). Declared in `Game.h`, defined in the host.
-- **`src/GameFO4.cpp`**: the Fallout 4 implementation, and every engine address the host uses, with its AE id,
-  its NG id where known, and its source (section 2.2's rules: resolved and checked at load, a failure turns that
+- **`src/GameFO4.cpp`**: the Fallout 4 implementation, and every engine address the host uses, as a `RuntimeId`
+  with its AE, NG and OG ids (vtables keep one id on all three), and its source (section 2.2's rules: resolved and checked at load, a failure turns that
   feature off with a log line). The engine-facing classes live here: the focus and overlay menus (IMenu
   subclasses), the input sinks, the keyboard-device hook, the CursorMenu hooks. They translate engine messages
   into `GameHost` calls and hold no host policy.

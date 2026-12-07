@@ -13,8 +13,8 @@ Data/Magelight/CompassPlus/manifest.json          ← a folder is a mod
 Data/Magelight/CompassPlus/views/hud/index.html   ← any HTML/CSS/JS, or a React build
 ```
 
-> **Fallout 4 (the `fo4-port` branch):** an F4SE plugin for Fallout 4 Anniversary 1.11.x, flat only (Fallout 4 VR is
-> not supported yet). Manifests, the C API and pages work as on Skyrim; the differences are listed in
+> **Fallout 4 (the `fo4-port` branch):** an F4SE plugin for Fallout 4 Anniversary 1.11.240, Next-Gen 1.10.984 and
+> Old-Gen 1.10.163, one DLL for all three, flat only (Fallout 4 VR is not supported yet). Manifests, the C API and pages work as on Skyrim; the differences are listed in
 > [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) ("Fallout 4: what has been run"), and Papyrus receives host
 > events through F4SE's external events ([docs/PAPYRUS.md](docs/PAPYRUS.md)). Not ready for players: the gamepad
 > layer is not ported, and there is no release yet.
@@ -41,11 +41,16 @@ see a page on screen.
 | Skyrim SE 1.5.97 | SKSE64, Address Library for SKSE Plugins (SE) |
 | Skyrim AE 1.6.x and 1.7.x | SKSE64 (2.3.0 or newer for 1.7.x), Address Library for SKSE Plugins (AE) |
 | Skyrim VR 1.4.15 | SKSEVR, VR Address Library for SKSEVR |
-| Fallout 4 Anniversary 1.11.x (`fo4-port`) | F4SE for that runtime, Address Library for F4SE Plugins |
+| Fallout 4 Anniversary 1.11.240 (`fo4-port`) | F4SE 0.7.x for 1.11.240 (run with 0.7.9), Address Library for F4SE Plugins (its 1.11.240 file) |
+| Fallout 4 Next-Gen 1.10.984 (`fo4-port`) | F4SE 0.7.2, Address Library for F4SE Plugins (its 1.10.984 file) |
+| Fallout 4 Old-Gen 1.10.163 (`fo4-port`) | F4SE 0.6.23, Address Library for F4SE Plugins (its 1.10.163 file); on an install downgraded from a later version, Backported Archive2 Support System, which the downgraded game needs for its archives anyway |
 
 Every runtime also needs the Microsoft Visual C++ Redistributable 2015-2022 (x64). Without it the
 Ultralight runtime cannot load and no Magelight page appears (the log says
 `failed to load ... (GetLastError=126)`).
+
+On Fallout 4, other builds (the earlier Anniversary updates 1.11.137 to 1.11.221, 1.10.980) are not loaded: F4SE
+reports Magelight as incompatible, and the game runs without it.
 
 ## Quick start (manifest, five minutes)
 

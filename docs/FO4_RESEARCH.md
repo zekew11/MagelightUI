@@ -712,3 +712,37 @@ The host hooks its entry (MinHook) for engine mode. Run in game: at the entry th
 but for one frame as the Pip-Boy opens the scene's `R11G11B10_FLOAT` target (format 26) is, as 0.6 saw in
 PostDisplay; engine mode draws into the framebuffer then. The framebuffer target is `renderWindow[0]
 .swapChainRenderTarget.rtView` (RendererData +0x58+0x20+0x10), the back buffer's own view.
+
+## 10b / 10c Next-Gen 1.10.984 and Old-Gen 1.10.163 (2026-12-06)
+
+The id tables and each run are in Handoff.md (Phase 10b, 10c); this section keeps what was learned.
+
+- **Both exes are Steam-DRM encrypted on disk** (`.bind` section; `.text` reads as noise, entropy 8.0), AE's is not.
+  So code is compared in memory: `spikes/fo4/ng-ids` (MgSpikeNG) and `spikes/fo4/og-ids` (MgSpikeOG) are read-only
+  plugins that dump each candidate's first bytes, an RTTI class per singleton, the slot loaded before each call to a
+  manager's functions, and the fields the seam reads; their bytes were compared offline with AE's own functions. Run
+  on AE first, MgSpikeNG recovered every AE id, which is how the method was checked.
+- **NG and AE share every id but seven** (six singleton slots and the MemoryManager getter, which AE moved). **OG shares
+  only the vtable ids**: every function and singleton has an OG id of its own. Candidates came from CommonLibF4
+  (`RelocationID(og, ng)`, or a bare `ID()` in a header the fork did not port, which is an OG id) and F4SE 0.6.23's
+  1.10.163 offsets (read for facts) mapped through the OG bin; IMenu's ctor and dtor, which neither names, are the only
+  two functions that load IMenu's vtable; Renderer::Present is the one of five functions with its AE prologue whose
+  body matches AE's.
+- **OG code was built by an older toolset**: five functions start with other bytes (another push, reordered moves),
+  and `~BSFixedString` is not a thunk: AE's is `jmp` to the pool's `release(Entry*&)`, which OG's id names directly.
+- **F4SE 0.6.23** loads plugins only through `F4SEPlugin_Query` + `F4SEPlugin_Load` (no `F4SEPlugin_Version`, no
+  preload phase); 0.7.x never calls Query. Its Papyrus interface already has `GetExternalEventRegistrations` and its
+  task interface `AddTask`; `GetSaveFolderName` (0.7.1+) is missing and CommonLibF4 checks the version before
+  calling it. Its messages come on the same threads as 0.7.x's (PostLoad on the main thread, GameDataReady and
+  InputLoaded on one other, Pre/PostLoadGame on another).
+- **OG's `VirtualMachine::DispatchMethodCall`** (the same slot, 0x2E) takes its arguments as the game's own
+  `msvc::function`, made by the game (OG id 69733) from a `FunctionArgs`; Next-Gen changed it to take a
+  `std::function`. Passing a `std::function` on OG faults inside the VM.
+- **A fault inside F4SE's `GetExternalEventRegistrations` callback must be caught inside the callback.** Caught further
+  out, the unwind skipped F4SE's own frames, which hold its registrations lock; F4SE's load handler then waited on that
+  lock and the next load hung for good (no crash log: the game was alive, the loading thread waiting in F4SE).
+- **CommonLibF4 built with `ENABLE_FALLOUT_NG` only** gives a `RelocationID`'s NG id on OG too; the OG address
+  library lacks it, so every RE function with such an id fails there. Built with `ENABLE_FALLOUT_F4` as well, it
+  picks by version (`> 163` is NG; the port's patch 0002 makes 1.11.x NG too).
+- **A downgraded Old-Gen install** (Simple Fallout 4 Downgrader patches the exe and the launcher) keeps the Next-Gen
+  data files, whose archives the 1.10.163 exe cannot read without Backported Archive2 Support System.
