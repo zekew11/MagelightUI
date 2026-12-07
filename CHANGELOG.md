@@ -124,6 +124,13 @@ porting plan is PortingPlan.md; what has been run in game is in docs/TROUBLESHOO
   changed its parameters); calling it the Next-Gen way faulted. Each call to a script now runs in a guard of its own
   inside F4SE's callback: a fault there ends script delivery for the session with a log line, where before the
   guard outside F4SE left F4SE's registrations lock held and the next load hung.
+- **Review fixes, the Low findings (1.10.0.8).** With `Magelight.json` `"gamepad": false` the closing key's press is
+  still taken out after the mute (it could open the Pause Menu). A function the seam detours (Renderer::Present)
+  is never taken through another mod's hook: engine mode is refused there, as before 1.10.0.6. The cursor and
+  keyboard hooks store their original before the slot goes live. The UI pass draws at Present once it has found
+  only the scene target bound for 30 frames. The script demo acts only on its own view's EvalAsync answer. The
+  examples zip leaves out the two examples whose companion is an SKSE plugin. The build reads Steam library
+  paths correctly again; unused vcpkg dependencies (DirectXTK, rapidcsv) are gone.
 - **Menu events with Buffout 4's memory patch (1.10.0.6).** Buffout 4's `MemoryManager` patch puts a jump over the
   game's Allocate and Deallocate; the seam took that for a wrong address, so when the menu sink list had to grow
   (Old-Gen, 2026-12-07) menu events were off for the session. A function hooked at its start is now called through

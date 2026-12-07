@@ -3530,8 +3530,6 @@ namespace Magelight {
                             "(Cursor Menu AdvanceMovie)");
     }
 
-    static void HideVanillaCursor(bool hide) { Game::HideVanillaCursor(hide); }
-    static bool CursorHiddenInAdvance() { return Game::CursorHiddenInAdvance(); }
 
     // While a page holds UI mode on flat the game's cursor draw is skipped, so nothing that shows the sprite again (a
     // cursor replacer's script, another mod, a rebuilt menu) can put the game's cursor over Magelight's. The menu
@@ -4046,7 +4044,7 @@ namespace Magelight {
                         on ? "show" : "hide");
         if (!on) s_uiModeExitedMs.store(GetTickCount64());
         // We draw our own cursor topmost. Fallback only: Hook_CursorAdvanceMovie hides the game's.
-        HideVanillaCursor(on);
+        Game::HideVanillaCursor(on);
         if (!on) s_mouseDown.store(false);
         {
             if (on || !holdForRelease) Game::SuspendControls(on, !s_focusMenuRegistered);
@@ -9556,7 +9554,7 @@ float4 ps_straight(VSOut i) : SV_Target {
             // The Cursor Menu reopened (MenuSink): its new movie is visible until hidden, at once and for a few
             // frames in case the movie loads after the open.
             if (s_cursorRehideFrames.load() > 0 && s_cursorRehideFrames.fetch_sub(1) > 0) {
-                GameTask::Post([]() { if (s_focused.load()) HideVanillaCursor(true); });
+                GameTask::Post([]() { if (s_focused.load()) Game::HideVanillaCursor(true); });
             }
             if (uiFrames == 3 || uiFrames == 30) {
                 const bool sample = uiFrames == 30;
@@ -9564,7 +9562,7 @@ float4 ps_straight(VSOut i) : SV_Target {
                     if (!s_focused.load()) return;   // an exit landed first and restored the cursor movie
                     // Read before the hide, so the line can catch the sprite shown again since frame 3.
                     if (sample) LogMenusOverPages(true);
-                    HideVanillaCursor(true);
+                    Game::HideVanillaCursor(true);
                     if (sample) SampleCursorState(true);
                 });
             }
@@ -10209,10 +10207,16 @@ float4 ps_straight(VSOut i) : SV_Target {
                 sceneTarget = false;
             }
         }
+        static int s_sceneTargetFrames = 0;   // consecutive passes that found only the scene target bound
         if (sceneTarget) {
             // In the UI pass, drawn there the page would be lit and tone-mapped as the scene: this frame shows none.
+            // It is one frame as the Pip-Boy opens; a setup that leaves it bound for good gets Present instead.
+            if (!s_engineMode && ++s_sceneTargetFrames >= 30 && !s_uiPassBroken.exchange(true))
+                MgLog::warn("Magelight: the UI pass has found only a scene target (R11G11B10) bound for 30 frames - "
+                            "views draw at Present");
         } else if (target && tw > 0 && th > 0 && backW > 0 && backH > 0) {
             s_noTargetFrames = 0;
+            s_sceneTargetFrames = 0;
             StateBackup::Neutralize(s_context);
             const float sx = tw / backW, sy = th / backH;
             for (const auto& q : quads)
@@ -11918,9 +11922,8 @@ float4 ps_straight(VSOut i) : SV_Target {
     static bool BeginGamepadBatch(bool empty)
     {
         EnsureHostSettings();   // the sink runs from kInputLoaded, before Magelight's kDataLoaded reads them
-        // Not HasGamepadLayer: on Fallout 4 the pad stage that runs on this also takes out the keys of the closing
-        // press after the mute (Game's SwallowAfterUnmute); the router sees no pad there, as ReadGamepad gives none.
-        if (Game::IsVR() || !s_gamepadTuning.enabled) return false;
+        // Fallout 4's pad stage takes out the closing press after the mute whether or not this batch runs.
+        if (Game::IsVR() || !Game::HasGamepadLayer() || !s_gamepadTuning.enabled) return false;
         Gamepad::BatchIn in;
         in.now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
         const Game::PadState pad = Game::ReadGamepad();
@@ -12246,12 +12249,12 @@ float4 ps_straight(VSOut i) : SV_Target {
             // events can come off the main thread, so the hide is posted (and FrameWork repeats it a few frames);
             // with skipGameCursor the sprite is not drawn meanwhile anyway.
             // With the AdvanceMovie hook, a new movie may sit at the old one's address: its root is hidden again.
-            if (opening && CursorHiddenInAdvance() && name == cursorMenu)
+            if (opening && Game::CursorHiddenInAdvance() && name == cursorMenu)
                 Game::MarkCursorMovieStale();
-            if (opening && !CursorHiddenInAdvance() && name == cursorMenu && !Game::IsVR()) {
+            if (opening && !Game::CursorHiddenInAdvance() && name == cursorMenu && !Game::IsVR()) {
                 GameTask::Scope scope;
                 s_cursorRehideFrames.store(8);
-                GameTask::Post([]() { if (s_focused.load()) HideVanillaCursor(true); });
+                GameTask::Post([]() { if (s_focused.load()) Game::HideVanillaCursor(true); });
             }
         }
     }
@@ -12279,7 +12282,7 @@ float4 ps_straight(VSOut i) : SV_Target {
             bool shows = false;
             const void* movie = nullptr;
             const std::string sprite = Game::DescribeCursorSprite(&shows, &movie);
-            if (!CursorHiddenInAdvance() && shows && movie && movie == Game::HiddenCursorMovie() && s_spriteReshown < 5) {
+            if (!Game::CursorHiddenInAdvance() && shows && movie && movie == Game::HiddenCursorMovie() && s_spriteReshown < 5) {
                 ++s_spriteReshown;
                 if (GameCursorSkipped()) {
                     MgLog::info("Magelight: something showed the game's cursor again while a page holds the mouse "
@@ -12304,7 +12307,7 @@ float4 ps_straight(VSOut i) : SV_Target {
             }
             LogMenusOverPages(false);
         }
-        HideVanillaCursor(true);
+        Game::HideVanillaCursor(true);
         // OCU re-sets OC_MENU_ACTIVE on every menu open/close; keep it clear
         // for as long as our page owns the pointer.
         if (s_hwnd && VR::SuppressRuntimeLaser())

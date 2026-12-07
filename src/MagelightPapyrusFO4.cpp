@@ -122,6 +122,9 @@ namespace Magelight::Papyrus {
         // An SEH frame of its own (no objects with destructors here): a fault in the call ends that call, inside
         // F4SE's callback, so F4SE's frames return normally and give back the registrations lock they hold. A guard
         // further out (the v4 sink's) unwound past them and left it held: the next load waited on it for good.
+        // A fault inside the VM is caught on purpose (decided 2026-12-07): the game never crashes for a script
+        // delivery. The VM may hold one of its own locks the fault skipped, so DeliverToScripts stops every later
+        // delivery; a hang of the game's own Papyrus threads on such a lock is the risk that choice accepts.
         // Not noexcept: a C++ exception goes through it (FaultFilter).
         int GuardedDispatch(Delivery* d, std::uint64_t handle, const char* script, const char* callback)
         {

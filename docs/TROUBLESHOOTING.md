@@ -14,8 +14,8 @@ letter (`I`, `W`, `E`) and the thread id.
 
 ## Fallout 4 (the `fo4-port` branch): what has been run
 
-On Fallout 4 the log is `Documents\My Games\Fallout4\F4SE\Magelight.log`; its second line names the runtime
-(`Fallout 4 AE 1.11.240.0, F4SE 0.7.9.0`, `NG`, `OG`). Runs are on one PC (3440x1440, Windows 10): the table below on
+On Fallout 4 the log is `Documents\My Games\Fallout4\F4SE\Magelight.log`; the lines after the first name the
+runtime (`Fallout 4 AE 1.11.240.0, F4SE 0.7.9.0`, `NG`, `OG`). Runs are on one PC (3440x1440, Windows 10): the table below on
 AE 1.11.240 with F4SE 0.7.9; Next-Gen 1.10.984 (F4SE 0.7.2) and Old-Gen 1.10.163 (F4SE 0.6.23, a downgraded install
 with Backported Archive2 Support System) each passed the in-game kits, Papyrus events, a quick load and the `ui`,
 `engine` and `auto` composites, with no overlay, ENB or upscaler. On another build, F4SE's own `f4se.log` says
@@ -41,7 +41,7 @@ carrier's PostDisplay, which draws into the back buffer; engine mode draws from 
 | ReShade (`dxgi.dll` or `d3d11.dll`) | Untested. As ENB: a wrapper swapchain gives the UI pass, so ReShade's effects do not run over pages drawn there | as above |
 | Upscaler or frame generation (PureDark's upscaler, Fallout 4 Community Shaders, FSR 3 frame generation mods, OptiScaler) | Untested. Behind NVIDIA Streamline or another wrapper `auto` takes the UI pass; a chain Magelight cannot trust (frame generation on Direct3D 12) draws into the engine's framebuffer. If pages vanish or smear, try `composite` `engine` and send the log | `the game swapchain is a wrapper` / `Streamline` |
 | NVIDIA Smooth Motion (`NvPresent64.dll`) | Untested. `auto` takes engine mode, so frame generation sees the pages as part of the game's frame | `NVIDIA Smooth Motion (NvPresent64.dll) is loaded`, `engine mode` |
-| Another mod detoured `BSGraphics::Renderer::Present` | Untested. Engine mode is refused and pages draw at Present (or in the UI pass) | `BSGraphics::Renderer::Present (id 2276834) does not start as expected` |
+| Another mod detoured `BSGraphics::Renderer::Present` | Untested. Engine mode is refused and pages draw at Present (or in the UI pass) | `BSGraphics::Renderer::Present (id 2276834; 700869 on Old-Gen) does not start as expected` |
 
 ## Nothing from any Magelight mod appears
 

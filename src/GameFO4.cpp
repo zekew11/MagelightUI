@@ -145,6 +145,29 @@ namespace Magelight::Game
             return prev;
         }
 
+        // Hooks one vtable slot: the original is stored in `orig` before the slot goes live (the engine's job threads
+        // may call it at once), a slot already holding `hook` is refused, and a slot that changed between the read and
+        // the write gets back what it held. False (orig null) when it is not hooked.
+        template <class Fn>
+        bool HookSlot(std::uintptr_t vtable, int slot, void* hook, Fn& orig) noexcept
+        {
+            auto** at = reinterpret_cast<void**>(vtable) + slot;
+            void* current = nullptr;
+            __try {
+                current = *at;
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                return false;
+            }
+            if (!current || current == hook) return false;
+            orig = reinterpret_cast<Fn>(current);
+            if (void* const prev = PatchSlotRaw(vtable, slot, hook); prev != current) {
+                if (prev) PatchSlotRaw(vtable, slot, prev);
+                orig = nullptr;
+                return false;
+            }
+            return true;
+        }
+
         // The singleton's object, or 0 while the engine has not made it.
         std::uintptr_t Singleton(std::uintptr_t slot) noexcept
         {
@@ -257,15 +280,17 @@ namespace Magelight::Game
         // The code at an id, checked against its first bytes; 0 (logged) when either fails. A function another
         // plugin hooked at its start (Buffout 4's MemoryManager patch puts a jump over Allocate and Deallocate) is
         // taken as it is, logged with the module the jump goes to: the game calls it through that hook too. Never
-        // for a prologue that starts with a jump of its own (~BSFixedString on AE): there it is the check.
-        std::uintptr_t ResolveCode(const char* what, std::uint64_t id, std::initializer_list<std::uint8_t> prologue) noexcept
+        // for a prologue that starts with a jump of its own (~BSFixedString on AE): there it is the check. Never for
+        // a function the seam detours (ResolveDetourTarget): a second detour over another mod's is untested.
+        std::uintptr_t ResolveCodeImpl(const char* what, std::uint64_t id, std::initializer_list<std::uint8_t> prologue,
+            bool callThroughHook) noexcept
         {
             const std::uintptr_t at = Resolve(what, id);
             if (!at) return 0;
             std::size_t i = 0;
             for (const std::uint8_t b : prologue) {
                 if (reinterpret_cast<const std::uint8_t*>(at)[i] != b) {
-                    const std::uintptr_t target = PatchedJumpTarget(at);
+                    const std::uintptr_t target = callThroughHook ? PatchedJumpTarget(at) : 0;
                     if (target && *prologue.begin() != 0xE9) {
                         wchar_t path[MAX_PATH]{};
                         HMODULE mod = nullptr;
@@ -289,6 +314,15 @@ namespace Magelight::Game
                 ++i;
             }
             return at;
+        }
+        std::uintptr_t ResolveCode(const char* what, std::uint64_t id, std::initializer_list<std::uint8_t> prologue) noexcept
+        {
+            return ResolveCodeImpl(what, id, prologue, true);
+        }
+        // A function the seam detours itself: its own prologue only, never another mod's hook (engine mode is refused).
+        std::uintptr_t ResolveDetourTarget(const char* what, RuntimeId id, std::initializer_list<std::uint8_t> prologue) noexcept
+        {
+            return ResolveCodeImpl(what, ForRuntime(id), prologue, false);
         }
         std::uintptr_t ResolveCode(const char* what, RuntimeId id, std::initializer_list<std::uint8_t> prologue) noexcept
         {
@@ -733,6 +767,11 @@ namespace Magelight::Game
     // ── Game state and the menu stack (Phase 3: UI 4796314, its menu stack at +0x190, pause count +0x1E0;
     //    ControlMap 4799307, text-entry count +0x140) ────────────────────────────────────────────────────
 
+    namespace
+    {
+        constexpr std::uint32_t kStackFlagUsesMenuContext = 1u << 3;   // UI_MENU_FLAGS::kUsesMenuContext (0.4)
+    }
+
     const char* MenuName(Menu menu) noexcept
     {
         switch (menu) {
@@ -808,7 +847,7 @@ namespace Magelight::Game
         for (std::uint32_t i = 0; i < stack.count; ++i) {
             if (name != stack.name[i]) continue;
             out.depth = stack.depth[i];
-            out.usesMenuContext = (stack.flags[i] & 0x8u) != 0;   // kUsesMenuContext
+            out.usesMenuContext = (stack.flags[i] & kStackFlagUsesMenuContext) != 0;
             return true;
         }
         return false;
@@ -851,8 +890,9 @@ namespace Magelight::Game
         if (!ReadMenuStack(stack)) return false;
         for (std::uint32_t i = 0; i < stack.count; ++i) {
             const std::string_view n = stack.name[i];
-            if (n == kFocusMenuName || n == kOverlayMenuName || n == "CursorMenu" || n == "MainMenu") continue;
-            if (stack.flags[i] & 0x8u) return true;
+            if (n == kFocusMenuName || n == kOverlayMenuName || n == MenuName(Menu::kCursor) || n == MenuName(Menu::kMain))
+                continue;
+            if (stack.flags[i] & kStackFlagUsesMenuContext) return true;
         }
         return false;
     }
@@ -1394,7 +1434,7 @@ namespace Magelight::Game
         static bool s_installed = false;
         if (s_installed) return true;
         // push rbx; sub rsp, 20h; mov rbx, rcx; mov ecx, 1
-        const std::uintptr_t fn = ResolveCode("BSGraphics::Renderer::Present", kRendererPresentId,
+        const std::uintptr_t fn = ResolveDetourTarget("BSGraphics::Renderer::Present", kRendererPresentId,
             { 0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xD9, 0xB9, 0x01, 0x00, 0x00, 0x00 });
         if (!fn) return false;
         const MH_STATUS init = MH_Initialize();
@@ -1587,8 +1627,7 @@ namespace Magelight::Game
         const std::uintptr_t vt = Resolve("CursorMenu vtable", kVtCursorMenuId);
         const std::uintptr_t advance = Resolve("IMenu::AdvanceMovie", kIMenuAdvanceMovieId);
         if (!vt || !SlotIs("CursorMenu vtable", vt, 4, advance)) return false;
-        s_origCursorAdvance = reinterpret_cast<AdvanceMovie_t>(PatchSlotRaw(vt, 4, reinterpret_cast<void*>(&Hook_CursorAdvanceMovie)));
-        return s_origCursorAdvance != nullptr;
+        return HookSlot(vt, 4, reinterpret_cast<void*>(&Hook_CursorAdvanceMovie), s_origCursorAdvance);
     }
     bool InstallCursorDrawSkip() { return false; }
     bool InstallCursorPin() { return false; }
@@ -1792,19 +1831,23 @@ namespace Magelight::Game
         {
             try {
                 GameTask::Scope pumpScope;   // posts from the host's handling go through the pump (MagelightGameTask.h)
-                if (!GameHost::BeginInputBatch(stage, head == nullptr)) return;
+                // The host may skip a batch (the pad stage with Magelight.json "gamepad" false); the closing key's
+                // swallow after the mute is the seam's own and runs either way, or that key opens the Pause Menu.
+                const bool hostBatch = GameHost::BeginInputBatch(stage, head == nullptr);
+                const bool padStage = stage == GameHost::InputStage::kPad;
+                if (!hostBatch && !padStage) return;
                 std::uintptr_t prev = 0;
                 auto ev = reinterpret_cast<std::uintptr_t>(head);
                 for (int i = 0; ev && i < kMaxEvents; ++i) {
                     RawEvent r;
                     if (!ReadEvent(ev, r)) break;
-                    const bool swallow = stage == GameHost::InputStage::kPad && SwallowAfterUnmute(r);
-                    if (swallow || GameHost::OnInputEvent(stage, Translate(r)))
+                    const bool swallow = padStage && SwallowAfterUnmute(r);
+                    if (swallow || (hostBatch && GameHost::OnInputEvent(stage, Translate(r))))
                         DropEvent(prev, ev, r.next, r.type);
                     else prev = ev;
                     ev = r.next;
                 }
-                GameHost::EndInputBatch(stage);
+                if (hostBatch) GameHost::EndInputBatch(stage);
             } catch (...) {
             }
         }
@@ -1962,7 +2005,6 @@ namespace Magelight::Game
         if (s_origKeyboardPoll) return true;
         const std::uintptr_t vt = Resolve("BSPCKeyboardDevice vtable", kVtKeyboardDeviceId);
         if (!vt) return false;
-        s_origKeyboardPoll = reinterpret_cast<Poll_t>(PatchSlotRaw(vt, 1, reinterpret_cast<void*>(&Hook_KeyboardPoll)));
-        return s_origKeyboardPoll != nullptr;
+        return HookSlot(vt, 1, reinterpret_cast<void*>(&Hook_KeyboardPoll), s_origKeyboardPoll);
     }
 }

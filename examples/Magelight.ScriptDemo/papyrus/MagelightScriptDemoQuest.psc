@@ -32,8 +32,11 @@ Function OnMlDemoSend(string strArg, int view)
     Magelight.Call(view, "mlDemoEvent", "heard the page: " + strArg)
 EndFunction
 
-; MagelightScriptDemo.Ask's EvalAsync: strArg = token|result.
+; MagelightScriptDemo.Ask's EvalAsync: strArg = token|result. strArg does not name the mod, and every script hears
+; every mod's answers: act only on an answer from this demo's own view.
 Function OnMlJsResult(string strArg, int view)
-    Debug.Notification("EvalAsync answered: " + strArg)
-    Magelight.Call(view, "mlDemoEvent", "heard EvalAsync's answer")
+    if view != 0 && view == Magelight.FindView(MagelightScriptDemo.ModId(), "demo-panel")
+        Debug.Notification("EvalAsync answered: " + strArg)
+        Magelight.Call(view, "mlDemoEvent", "heard EvalAsync's answer")
+    endif
 EndFunction

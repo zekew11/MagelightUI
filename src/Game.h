@@ -2,8 +2,8 @@
 
 // The game seam (docs/FO4_SEAM.md; PortingPlan.md Phase 1.4, D4): every engine operation the host uses, behind
 // plain functions. Engine-free: nothing here names RE::, REL::, SKSE:: or F4SE::, so the host files that include
-// it compile against either game. One implementation per game (GameSkyrim.cpp today, GameFO4.cpp after the
-// switch), which also holds every engine address the host uses, checked at load.
+// it compile against either game. One implementation per game: GameFO4.cpp on this branch (every engine address as
+// a per-runtime id, code checked at first use), GameSkyrim.cpp kept unbuilt for upstream merges.
 
 #include <cstdint>
 #include <functional>
@@ -278,8 +278,9 @@ namespace Magelight::Game
     bool InstallInput();
 
     /// Hooks the keyboard device's poll, which is skipped while GameHost::KeyboardMuted: no keyboard button event
-    /// then exists anywhere in the engine (invariant 17). The skipped poll still drains the device's buffered events
-    /// into the engine's key state (GameHost::OnMuted*), or the keys typed into a page replay into the game after.
+    /// then exists anywhere in the engine (invariant 17). Skyrim: the skipped poll still drains the device's buffered
+    /// events into the engine's key state (GameHost::OnMuted*), or the keys typed into a page replay into the game
+    /// after. Fallout 4: the device keeps its state while muted; the pad stage takes out the closing press after.
     /// Flat only. True once installed.
     bool InstallKeyboardMute();
 }

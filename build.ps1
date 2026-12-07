@@ -335,7 +335,7 @@ foreach ($steamRoot in $steamRoots) {
     $vdf = Join-Path $steamRoot "steamapps\libraryfolders.vdf"
     if (Test-Path -LiteralPath $vdf) {
         foreach ($m in (Select-String -LiteralPath $vdf -Pattern '"path"\s+"([^"]+)"' -AllMatches).Matches) {
-            $libs += $m.Groups[1].Value.Replace('\', '\')
+            $libs += $m.Groups[1].Value.Replace('\\', '\')
         }
     }
     foreach ($lib in $libs) {
@@ -422,10 +422,14 @@ Get-ChildItem (Join-Path $buildDir "stage") -File -Filter "*.esp" -ErrorAction S
 # they are dev/demo surfaces, not something every user should see.
 if ($Examples) {
     $exSrc = Join-Path $PSScriptRoot "examples"
+    # The examples whose companion is an SKSE plugin (CommonLibSSE-NG, Data\SKSE\Plugins): their pages do nothing on
+    # Fallout 4, so this branch does not stage them. They stay in the tree for upstream merges.
+    $exSkip = @("Magelight.CppPanel", "Magelight.InspectTarget")
+    $exDirs = @(Get-ChildItem $exSrc -Directory | Where-Object { $exSkip -notcontains $_.Name })
     # Examples with a package.json are Vite projects: build them first (their
     # dist lands inside the example folder, under views/).
     if (Get-Command npm -ErrorAction SilentlyContinue) {
-        Get-ChildItem $exSrc -Directory | Where-Object { Test-Path (Join-Path $_.FullName "package.json") } | ForEach-Object {
+        $exDirs | Where-Object { Test-Path (Join-Path $_.FullName "package.json") } | ForEach-Object {
             Push-Location $_.FullName
             try {
                 # Native stderr under ErrorActionPreference=Stop is a TERMINATING
@@ -445,10 +449,16 @@ if ($Examples) {
     if (Test-Path $exSrc) {
         $exDst = Join-Path $buildDir "stage\Magelight"
         New-Item -ItemType Directory -Path $exDst -Force | Out-Null
-        Copy-Item (Join-Path $exSrc "*") -Destination $exDst -Recurse -Force
+        foreach ($exDir in $exDirs) {
+            $exTo = Join-Path $exDst $exDir.Name
+            New-Item -ItemType Directory -Path $exTo -Force | Out-Null
+            Copy-Item (Join-Path $exDir.FullName "*") -Destination $exTo -Recurse -Force
+        }
+        # A stage an earlier build filled keeps no skipped example.
+        foreach ($skip in $exSkip) { Remove-Item (Join-Path $exDst $skip) -Recurse -Force -ErrorAction SilentlyContinue }
         # An example's Papyrus scripts (examples\<ModId>\papyrus\*.psc, against Magelight.psc) -> stage\Scripts, beside
         # Magelight.pex; package.ps1 moves every script but Magelight's into the examples zip.
-        Get-ChildItem $exSrc -Directory | ForEach-Object {
+        $exDirs | ForEach-Object {
             $exPap = Join-Path $_.FullName "papyrus"
             if (-not (Test-Path $exPap)) { return }
             if (-not $pcExe) { Write-Warning ("example {0}: no Papyrus compiler - its scripts are NOT staged" -f $_.Name); return }
@@ -467,7 +477,7 @@ if ($Examples) {
         }
         # An example's plugin (examples\<ModId>\*.esp) -> the Data root (the stage's root); package.ps1 moves it to the
         # examples zip.
-        Get-ChildItem $exSrc -Directory | ForEach-Object {
+        $exDirs | ForEach-Object {
             Get-ChildItem $_.FullName -File -Filter "*.esp" | ForEach-Object {
                 Copy-Item $_.FullName -Destination (Join-Path $buildDir "stage") -Force
                 Remove-Item (Join-Path (Join-Path $exDst $_.Directory.Name) $_.Name) -Force -ErrorAction SilentlyContinue

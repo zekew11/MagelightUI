@@ -1,4 +1,5 @@
-// Magelight UI — F4SE plugin entry (Fallout 4 AE; main.cpp is the Skyrim one, kept unbuilt for upstream merges).
+// Magelight UI — F4SE plugin entry (Fallout 4 AE 1.11.240, NG 1.10.984, OG 1.10.163 through F4SEPlugin_Query; main.cpp
+// is the Skyrim one, kept unbuilt for upstream merges).
 //
 // Load order of operations, as on Skyrim: logging first, Papyrus natives registered unconditionally (scripts must find
 // them even when the runtime is missing), crash telemetry armed, the platform logged, the Ultralight runtime preloaded
@@ -160,8 +161,9 @@ static void HandleF4SEMessage(std::uint32_t type, bool data, const std::string& 
 // Unlike SKSE's, F4SE's messages do not all come on the main thread (0.2; the Phase 1 run): kGameDataReady and
 // kGameLoaded come on one other thread, kPreLoadGame and kPostLoadGame on a third, while the loading thread presents.
 // The host's handlers expect the main thread (invariants 1 and 2), so those are run there through F4SE's task queue,
-// once the main thread is back in its frame loop: after the load, for kPreLoadGame too (no UI mode exists to exit
-// before Phase 3, which must decide whether the pre-load exit can wait).
+// once the main thread is back in its frame loop: after the load, for kPreLoadGame too (its UI-mode exit then runs
+// after the load, with kPostLoadGame's own ForceExitUIMode). The startup messages, which install the Present hook,
+// go through Game::AddStartupTask (Game.h).
 // What a message carries is copied before it is deferred: kGameDataReady's and kPostLoadGame's bool ride in the
 // pointer itself (F4SE passes (void*)value), kPreLoadGame's data is the save's name, which may not outlive the call.
 static void OnF4SEMessage(F4SE::MessagingInterface::Message* msg)

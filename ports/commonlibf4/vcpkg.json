@@ -3,7 +3,7 @@
   "name": "commonlibf4",
   "version-date": "2026-11-08",
   "port-version": 2,
-  "description": "CommonLibF4, pinned to alandtse/CommonLibF4 15f504ea (MIT), built for Next-Gen ids, patched for an exact-match id lookup Anniversary (1.11.x) runtime detection and the AE memory manager id. See portfile.cmake and PortingPlan.md D2.",
+  "description": "CommonLibF4, pinned to alandtse/CommonLibF4 15f504ea (MIT), built with its Old-Gen and Next-Gen ids (Anniversary through the Next-Gen id space), patched for an exact-match id lookup, Anniversary (1.11.x) runtime detection and the AE memory manager id. See portfile.cmake and PortingPlan.md D2.",
   "homepage": "https://github.com/alandtse/CommonLibF4",
   "license": "MIT",
   "supports": "windows & x64",

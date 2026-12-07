@@ -26,6 +26,7 @@ namespace MgTest
     inline void OnF4seMessage(F4SE::MessagingInterface::Message* m)
     {
         if (!m || m->type != F4SE::MessagingInterface::kGameDataReady || !g_onDataLoaded) return;
+        if (!m->data) return;   // its bool: false when the data is about to reload (the host skips that one too)
         if (const auto* tasks = F4SE::GetTaskInterface()) tasks->AddTask([] { g_onDataLoaded(); });
         else g_onDataLoaded();
     }

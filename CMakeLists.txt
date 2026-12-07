@@ -10,7 +10,7 @@ endif()
 
 project(
     Magelight
-    VERSION 1.10.0.7
+    VERSION 1.10.0.8
     LANGUAGES CXX
 )
 
@@ -22,8 +22,7 @@ if(CMAKE_BUILD_TYPE STREQUAL "Release")
 endif()
 
 # CommonLibF4 (alandtse 15f504ea, MIT) from the pinned overlay port (ports/commonlibf4, PortingPlan.md D2). The
-# host uses its F4SE and REL layers; every game address lives in the seam (src/GameFO4.cpp) with its AE id.
-find_package(directxtk CONFIG REQUIRED)
+# host uses its F4SE and REL layers; every game address lives in the seam (src/GameFO4.cpp) with its AE, NG and OG ids.
 find_package(directxmath CONFIG REQUIRED)
 find_package(fmt CONFIG REQUIRED)
 find_package(minhook CONFIG REQUIRED)
