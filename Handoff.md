@@ -522,6 +522,49 @@ Escape gave the controls back. `"auto"` drew at Present; alt-tab kept the badge;
 back as `Magelight_JSError` (no subscriber), the uncaught timer error was logged, the page answered after. No new
 warning. Logs: scratchpad `ng/Magelight-ng-runA.log`, `-runB.log`. Not yet on NG: a soak, `pageThread` off.
 
+### Phase 10c: Old-Gen 1.10.163, the ids (2026-12-06)
+
+Install: `E:\Games\Fallout4-OG` (exe 1.10.163 by Simple Fallout 4 Downgrader, F4SE 0.6.23, Backported Archive2
+Support System, Address Library 1.10.163, Buffout 4 1.28.6), MO2 instance `Fallout 4-OG`. The OG exe's .text is
+Steam-DRM encrypted on disk, as NG's. Candidates came from CommonLibF4's OG ids (RelocationID's first, or a bare `ID()`
+in a header the fork did not port), F4SE 0.6.23's 1.10.163 offsets (read for facts) mapped through the OG bin, and the
+vtables' slots; `spikes/fo4/og-ids` (MgSpikeOG, `5c13691`, loaded through `F4SEPlugin_Query`) checked them in game and
+found the rest; each function's bytes were compared with AE's own (`scratchpad og/MgSpikeOG.log`).
+
+All seven vtable ids are the same on OG. Every other id differs:
+
+| Seam | AE / NG | OG | How it was checked |
+|---|---|---|---|
+| RendererData slot | 2704429 | 1235449 | swapchain (+0x70) in dxgi, back view (+0x88) in d3d11 |
+| UI slot | 4796314 / 2689028 | 548587 | RTTI UI, F4SE; stack +0x190, pause +0x1E0, names at IMenu +0x50 |
+| MemoryManager getter | 4471522 / 2193197 | 343176 | AE prologue |
+| Allocate / Deallocate | 2267872 / 2267874 | 652767 / 1582181 | AE prologues |
+| ShowHUDMessage | 2222440 | 1163005 | same body, one more push (prologue differs) |
+| PlayMenuSound | 2249707 | 1227993 | AE prologue |
+| DispatchMethodCall (VM slot 0x2E) | 2315167 | 1392276 | same frame and 7th-argument read |
+| ControlMap slot | 4799307 / 2692014 | 325206 | text entry +0x140 rose with the console |
+| RegisterMenu | 2284766 | 1519575 | F4SE; same TLS shape |
+| AddMessage | 2284929 | 1182019 | its calls load the queue slot |
+| UIMessageQueue slot | 4796377 / 2689091 | 82123 | F4SE; AddMessage's calls |
+| BSScaleformManager slot | 4796889 / 2689600 | 106578 | RTTI, F4SE; all 31 LoadMovie calls load it |
+| LoadMovie | 2287422 | 1526234 | F4SE; same shape |
+| IMenu ctor / dtor | 2287369 / 2287370 | 660909 / 1444883 | the only two functions that load IMenu's vtable; AE prologues |
+| IMenu deleting dtor, input thunk | 2287397 / 2287396 | 42932 / 505153 | vtable slots; thunk AE prologue |
+| IMenu ProcessMessage / AdvanceMovie | 2287371 / 2287372 | 819719 / 1165196 | slots 3 / 4, F4SE; CursorMenu slot 4 the same |
+| BSFixedString(const char*) | 2268666 | 640273 | F4SE; same ops reordered (prologue differs) |
+| ~BSFixedString | 2268670 | 1204430 | AE's is `jmp` release(Entry*&) 2268720; OG's release has its prologue |
+| Renderer::Present | 2276834 | 700869 | AE prologue at 5 places; the one whose body matches AE's |
+| BSInputEnableManager slot | 4796297 / 2689007 | 781703 | all 21 AllocateNewLayer and 47 EnableUserEvent calls load it |
+| AllocateNewLayer / EnableUserEvent | 2268244 / 2268263 | 537494 / 1432984 | AE prologues |
+| MenuCursor slot | 4803837 / 2696546 | 695696 | RTTI; position +0x24 / +0x28 |
+
+Five prologue checks differ (ShowHUDMessage, RegisterMenu, AddMessage, LoadMovie, BSFixedString ctor): the seam's
+ResolveCode needs an OG prologue for each. F4SE 0.6.23 sends its messages on the same threads as 0.7.x (PostLoad on the
+main thread, GameDataReady and InputLoaded on one other, Pre/PostLoadGame on another). Magelight on OG still needs:
+`F4SEPlugin_Query` beside `F4SEPlugin_Version`; a third id per `RuntimeId` (OG by version, 1.10.163); the CommonLibF4
+port's MemoryManager getter on OG (patch 0003 picks AE or NG only: RE::malloc would fail); the OG prologues above;
+then the Phase 9 kits on OG.
+
 ## Open items carried forward
 
 - **Phase 9's soak, part 1 (2026-12-06, 1.10.0.0, about an hour):** 16 quick / Main Menu loads, pages opened and
