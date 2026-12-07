@@ -584,6 +584,9 @@ MgLoadTest kept the game thread at 0.05-0.16 ms a frame for script 2-20 ms and l
 drew from it all session (0.03 ms a frame). `"auto"` drew at Present; alt-tab kept the badge; `Throw`: the EvalAsync
 throw came back as `Magelight_JSError`, the uncaught timer error was logged, the page answered after. No new warning.
 Logs: scratchpad `og/Magelight-og-runA.log`, `-runB.log`, `-runC.log`.
+NG on 1.10.0.4 (2026-12-06): read as NG with the OG-enabled library, DispatchMethodCall at slot 0x2E, 28 natives,
+MgStackTest 16 of 16, ViewDomReady dispatched to the script demo, a quick load; no fault, no new warning (scratchpad
+`ng/Magelight-ng-1.10.0.4.log`). AE on 1.10.0.4: not yet run.
 
 ## Open items carried forward
 
