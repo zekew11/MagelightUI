@@ -55,22 +55,32 @@ namespace Magelight::Game
             } catch (...) {}
         }
 
-        // ── Engine addresses (AE 1.11.240 and NG 1.10.984; docs/FO4_RESEARCH.md names each source) ──
+        // ── Engine addresses (AE 1.11.240, NG 1.10.984, OG 1.10.163; docs/FO4_RESEARCH.md names each source) ──
         // Singletons are data, so there is no prologue to check: the id must resolve, and every read through it is
         // SEH-guarded (a wrong layout reads as "not there", never as a fault in the host).
-        // Most ids are the same on both runtimes. The seven that are not are a RuntimeId: AE's (the Anniversary
-        // address library's own ids) and NG's, each NG one found in game by spikes/fo4/ng-ids and checked by the same
-        // method finding the AE one (Handoff.md, Phase 10b). Every code id's prologue and every vtable slot the seam
-        // checks is the same on both.
+        // Every address but a vtable is a RuntimeId: AE's (the Anniversary address library's own ids where an address
+        // moved, else NG's), NG's and OG's. The NG ids that differ from AE's were found in game by spikes/fo4/ng-ids
+        // (Handoff.md, Phase 10b), the OG ones checked or found in game by spikes/fo4/og-ids (Phase 10c). The vtable ids
+        // are the same on all three. Five functions start differently on OG; ResolveCode takes OG's prologue for them.
         struct RuntimeId
         {
             std::uint64_t ae;
             std::uint64_t ng;
+            std::uint64_t og;
         };
-        std::uint64_t ForRuntime(RuntimeId id) noexcept { return REL::Module::IsAE() ? id.ae : id.ng; }
+        // Old-Gen: 1.10.163 (the only OG build this plugin declares); 1.11.x is AE, any other 1.10 build NG.
+        bool IsOG() noexcept
+        {
+            static const bool s_og = [] {
+                const auto v = REL::Module::get().version();
+                return v[1] == 10 && v[2] <= 163;
+            }();
+            return s_og;
+        }
+        std::uint64_t ForRuntime(RuntimeId id) noexcept { return IsOG() ? id.og : REL::Module::IsAE() ? id.ae : id.ng; }
 
-        constexpr std::uint64_t kRendererDataId = 2704429;   // BSGraphics::RendererData*, 0.1 / 0.2 / 0.6
-        constexpr RuntimeId kUiId{ 4796314, 2689028 };       // UI*, 0.2 / 0.4
+        constexpr RuntimeId kRendererDataId{ 2704429, 2704429, 1235449 };   // BSGraphics::RendererData*, 0.1 / 0.2 / 0.6
+        constexpr RuntimeId kUiId{ 4796314, 2689028, 548587 };       // UI*, 0.2 / 0.4
 
         constexpr std::size_t kRdDevice = 0x48;              // RendererData::device (ID3D11Device*), 0.1
         constexpr std::size_t kRdWindow0SwapChain = 0x58 + 0x18;   // renderWindow[0].swapChain, 0.2
@@ -92,9 +102,9 @@ namespace Magelight::Game
         // The game heap, for growing the sink array (the engine frees and grows it with the same heap): MemoryManager's
         // getter (AE 4471522, 0.7 patch 0003), Allocate(mgr, size, alignment, alignmentRequired) 2267872 and
         // Deallocate(mgr, mem, alignmentRequired) 2267874 (NG ids the AE bin keeps; 0.7). Prologues: id_check.py.
-        constexpr RuntimeId kMemoryManagerGetId{ 4471522, 2193197 };
-        constexpr std::uint64_t kMemAllocateId = 2267872;
-        constexpr std::uint64_t kMemDeallocateId = 2267874;
+        constexpr RuntimeId kMemoryManagerGetId{ 4471522, 2193197, 343176 };
+        constexpr RuntimeId kMemAllocateId{ 2267872, 2267872, 652767 };
+        constexpr RuntimeId kMemDeallocateId{ 2267874, 2267874, 1582181 };
 
         // The address of an id's slot, or 0 (logged once per id).
         std::uintptr_t Resolve(const char* what, std::uint64_t id) noexcept
@@ -105,6 +115,8 @@ namespace Magelight::Game
             } catch (...) {}
             return 0;
         }
+
+        std::uintptr_t Resolve(const char* what, RuntimeId id) noexcept { return Resolve(what, ForRuntime(id)); }
 
         std::uintptr_t RendererDataSlot() noexcept
         {
@@ -257,6 +269,16 @@ namespace Magelight::Game
                 ++i;
             }
             return at;
+        }
+        std::uintptr_t ResolveCode(const char* what, RuntimeId id, std::initializer_list<std::uint8_t> prologue) noexcept
+        {
+            return ResolveCode(what, ForRuntime(id), prologue);
+        }
+        // A function whose first bytes differ on OG (the same function, compiled by an older toolset).
+        std::uintptr_t ResolveCode(const char* what, RuntimeId id, std::initializer_list<std::uint8_t> prologue,
+            std::initializer_list<std::uint8_t> ogPrologue) noexcept
+        {
+            return ResolveCode(what, ForRuntime(id), IsOG() ? ogPrologue : prologue);
         }
 
         using MemGet_t = void* (*)();
@@ -573,8 +595,8 @@ namespace Magelight::Game
     {
         // SendHUDMessage::ShowHUDMessage(message, sound, throttle, warning) and UIUtils::PlayMenuSound(editorID):
         // powerof3's ids (MIT) as hints, disassembled and called in 0.8. Prologues as 0.8 checked them.
-        constexpr std::uint64_t kShowHUDMessageId = 2222440;
-        constexpr std::uint64_t kPlayMenuSoundId = 2249707;
+        constexpr RuntimeId kShowHUDMessageId{ 2222440, 2222440, 1163005 };
+        constexpr RuntimeId kPlayMenuSoundId{ 2249707, 2249707, 1227993 };
 
         using ShowHUDMessage_t = void (*)(const char* message, const char* sound, bool throttle, bool warning);
         using PlayMenuSound_t = void (*)(const char* editorId);
@@ -582,7 +604,8 @@ namespace Magelight::Game
         std::uintptr_t ShowHUDMessageFn() noexcept
         {
             static const std::uintptr_t s_fn = ResolveCode("SendHUDMessage::ShowHUDMessage", kShowHUDMessageId,
-                { 0x48, 0x83, 0xEC, 0x58, 0xC6, 0x44, 0x24, 0x28, 0x00, 0x44, 0x88, 0x4C, 0x24, 0x20 });
+                { 0x48, 0x83, 0xEC, 0x58, 0xC6, 0x44, 0x24, 0x28, 0x00, 0x44, 0x88, 0x4C, 0x24, 0x20 },
+                { 0x40, 0x53, 0x48, 0x83, 0xEC, 0x50, 0xC6, 0x44, 0x24, 0x28, 0x00, 0x44, 0x88, 0x4C, 0x24, 0x20 });
             return s_fn;
         }
 
@@ -640,7 +663,7 @@ namespace Magelight::Game
         // BSScript::Internal::VirtualMachine's vtable and its slot 0x2E target, DispatchMethodCall(handle, objName,
         // funcName, args, callback): the AE ids of +0x28FB520 (0.7) and +0x211CEB0 (D7), found by offset in the AE bin.
         constexpr std::uint64_t kVtPapyrusVmId = 614600;
-        constexpr std::uint64_t kVmDispatchMethodCallId = 2315167;
+        constexpr RuntimeId kVmDispatchMethodCallId{ 2315167, 2315167, 1392276 };
         constexpr int kSlotDispatchMethodCall = 0x2E;
 
         bool ReadVmSlot(const void* vm, std::uintptr_t& vtable, std::uintptr_t& slot) noexcept
@@ -720,7 +743,7 @@ namespace Magelight::Game
     // it is `inc byte [rcx+0x140]` on true and a `dec` floored at 0 on false, which SetTextEntry writes itself.
     namespace
     {
-        constexpr RuntimeId kControlMapId{ 4799307, 2692014 };
+        constexpr RuntimeId kControlMapId{ 4799307, 2692014, 325206 };
         constexpr std::size_t kTextEntryCount = 0x140;
 
         std::uintptr_t ControlMapObject() noexcept
@@ -849,21 +872,21 @@ namespace Magelight::Game
     namespace
     {
         // ── Addresses (AE 1.11.240; each found or checked in 0.4 / 0.6, prologues and slots checked at first use) ──
-        constexpr std::uint64_t kRegisterMenuId = 2284766;        // UI::RegisterMenu(UI*, const char*, create, staticUpdate)
-        constexpr std::uint64_t kAddMessageId = 2284929;          // UIMessageQueue::AddMessage(queue, const BSFixedString&, type)
-        constexpr RuntimeId kUiMessageQueueId{ 4796377, 2689091 };    // UIMessageQueue*
-        constexpr RuntimeId kScaleformManagerId{ 4796889, 2689600 };  // BSScaleformManager*
-        constexpr std::uint64_t kLoadMovieId = 2287422;           // LoadMovie(mgr, menu, Ptr<Movie>&, name, objPath, scaleMode, alpha, bool)
-        constexpr std::uint64_t kIMenuCtorId = 2287369;
-        constexpr std::uint64_t kIMenuDtorId = 2287370;           // non-deleting
-        constexpr std::uint64_t kIMenuDeletingDtorId = 2287397;   // primary slot 0 (checked, then replaced)
-        constexpr std::uint64_t kIMenuInputDtorThunkId = 2287396; // input subobject slot 0 (checked, then replaced)
-        constexpr std::uint64_t kIMenuProcessMessageId = 2287371; // slot 3
-        constexpr std::uint64_t kIMenuAdvanceMovieId = 2287372;   // slot 4
+        constexpr RuntimeId kRegisterMenuId{ 2284766, 2284766, 1519575 };        // UI::RegisterMenu(UI*, const char*, create, staticUpdate)
+        constexpr RuntimeId kAddMessageId{ 2284929, 2284929, 1182019 };          // UIMessageQueue::AddMessage(queue, const BSFixedString&, type)
+        constexpr RuntimeId kUiMessageQueueId{ 4796377, 2689091, 82123 };    // UIMessageQueue*
+        constexpr RuntimeId kScaleformManagerId{ 4796889, 2689600, 106578 };  // BSScaleformManager*
+        constexpr RuntimeId kLoadMovieId{ 2287422, 2287422, 1526234 };           // LoadMovie(mgr, menu, Ptr<Movie>&, name, objPath, scaleMode, alpha, bool)
+        constexpr RuntimeId kIMenuCtorId{ 2287369, 2287369, 660909 };
+        constexpr RuntimeId kIMenuDtorId{ 2287370, 2287370, 1444883 };           // non-deleting
+        constexpr RuntimeId kIMenuDeletingDtorId{ 2287397, 2287397, 42932 };   // primary slot 0 (checked, then replaced)
+        constexpr RuntimeId kIMenuInputDtorThunkId{ 2287396, 2287396, 505153 }; // input subobject slot 0 (checked, then replaced)
+        constexpr RuntimeId kIMenuProcessMessageId{ 2287371, 2287371, 819719 }; // slot 3
+        constexpr RuntimeId kIMenuAdvanceMovieId{ 2287372, 2287372, 1165196 };   // slot 4
         constexpr std::uint64_t kVtIMenuId = 1345832;             // 19 slots
         constexpr std::uint64_t kVtIMenuInputId = 986550;         // 9 slots (BSInputEventUser)
-        constexpr std::uint64_t kFixedStringCtorId = 2268666;     // BSFixedString(const char*)
-        constexpr std::uint64_t kFixedStringDtorId = 2268670;     // ~BSFixedString
+        constexpr RuntimeId kFixedStringCtorId{ 2268666, 2268666, 640273 };     // BSFixedString(const char*)
+        constexpr RuntimeId kFixedStringDtorId{ 2268670, 2268670, 1204430 };     // ~BSFixedString
 
         constexpr int kPrimarySlots = 19, kInputSlots = 9;
         constexpr int kSlotDtor = 0, kSlotProcessMessage = 3, kSlotPostDisplay = 6;
@@ -963,18 +986,23 @@ namespace Magelight::Game
                 a.queueSlot = Resolve("UIMessageQueue", ForRuntime(kUiMessageQueueId));
                 a.scaleformSlot = Resolve("BSScaleformManager", ForRuntime(kScaleformManagerId));
                 a.registerMenu = reinterpret_cast<RegisterMenu_t>(ResolveCode("UI::RegisterMenu", kRegisterMenuId,
-                    { 0x48, 0x89, 0x5C, 0x24, 0x10, 0x56, 0x57, 0x41, 0x56, 0x48, 0x83, 0xEC, 0x40 }));
+                    { 0x48, 0x89, 0x5C, 0x24, 0x10, 0x56, 0x57, 0x41, 0x56, 0x48, 0x83, 0xEC, 0x40 },
+                    { 0x40, 0x53, 0x56, 0x57, 0x41, 0x56, 0x41, 0x57, 0x48, 0x83, 0xEC, 0x50 }));
                 a.addMessage = reinterpret_cast<AddMessage_t>(ResolveCode("UIMessageQueue::AddMessage", kAddMessageId,
-                    { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x57 }));
+                    { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x57 },
+                    { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x48, 0x89, 0x7C, 0x24, 0x20 }));
                 a.loadMovie = reinterpret_cast<LoadMovie_t>(ResolveCode("BSScaleformManager::LoadMovie", kLoadMovieId,
-                    { 0x48, 0x8B, 0xC4, 0x4C, 0x89, 0x40, 0x18, 0x48, 0x89, 0x50, 0x10, 0x48, 0x89, 0x48, 0x08, 0x55 }));
+                    { 0x48, 0x8B, 0xC4, 0x4C, 0x89, 0x40, 0x18, 0x48, 0x89, 0x50, 0x10, 0x48, 0x89, 0x48, 0x08, 0x55 },
+                    { 0x48, 0x8B, 0xC4, 0x4C, 0x89, 0x40, 0x18, 0x48, 0x89, 0x48, 0x08, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x57 }));
                 a.ctor = reinterpret_cast<Ctor_t>(ResolveCode("IMenu::IMenu", kIMenuCtorId,
                     { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x33, 0xFF }));
                 a.dtor = reinterpret_cast<Dtor_t>(ResolveCode("IMenu::~IMenu", kIMenuDtorId,
                     { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10, 0x57, 0x48, 0x83, 0xEC, 0x20 }));
                 a.fixedCtor = reinterpret_cast<FixedCtor_t>(ResolveCode("BSFixedString(const char*)", kFixedStringCtorId,
-                    { 0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0xC7, 0x01, 0x00, 0x00, 0x00, 0x00 }));
-                a.fixedDtor = reinterpret_cast<Dtor_t>(ResolveCode("~BSFixedString", kFixedStringDtorId, { 0xE9 }));
+                    { 0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0xC7, 0x01, 0x00, 0x00, 0x00, 0x00 },
+                    { 0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xD9, 0x48, 0xC7, 0x01, 0x00, 0x00, 0x00, 0x00 }));
+                a.fixedDtor = reinterpret_cast<Dtor_t>(ResolveCode("~BSFixedString", kFixedStringDtorId, { 0xE9 },
+                    { 0x40, 0x56, 0x48, 0x83, 0xEC, 0x40, 0x48, 0x83, 0x39, 0x00 }));
                 const std::uintptr_t vt = Resolve("IMenu vtable", kVtIMenuId);
                 const std::uintptr_t vti = Resolve("IMenu input vtable", kVtIMenuInputId);
                 const std::uintptr_t process = Resolve("IMenu::ProcessMessage", kIMenuProcessMessageId);
@@ -1307,7 +1335,7 @@ namespace Magelight::Game
 
     namespace
     {
-        constexpr std::uint64_t kRendererPresentId = 2276834;
+        constexpr RuntimeId kRendererPresentId{ 2276834, 2276834, 700869 };
         using RendererPresent_t = void (*)(void* renderer);
         RendererPresent_t s_rendererPresentNext = nullptr;
 
@@ -1355,9 +1383,9 @@ namespace Magelight::Game
     // The free camera's forced flags win over every layer, as Skyrim's free camera does: left alone.
     namespace
     {
-        constexpr RuntimeId kInputEnableManagerId{ 4796297, 2689007 };
-        constexpr std::uint64_t kAllocateNewLayerId = 2268244;
-        constexpr std::uint64_t kEnableUserEventId = 2268263;
+        constexpr RuntimeId kInputEnableManagerId{ 4796297, 2689007, 781703 };
+        constexpr RuntimeId kAllocateNewLayerId{ 2268244, 2268244, 537494 };
+        constexpr RuntimeId kEnableUserEventId{ 2268263, 2268263, 1432984 };
         constexpr std::uint32_t kSenderMenu = 2;      // SENDER_ID::kMenu
         constexpr std::uint32_t kLayerPool = 100;     // the manager's layers, made at startup (0.5)
 
@@ -1544,7 +1572,7 @@ namespace Magelight::Game
 
     namespace
     {
-        constexpr RuntimeId kMenuCursorId{ 4803837, 2696546 };       // MenuCursor*, 0.4
+        constexpr RuntimeId kMenuCursorId{ 4803837, 2696546, 695696 };       // MenuCursor*, 0.4
         constexpr std::size_t kCursorPosX = 0x24, kCursorPosY = 0x28;   // int32, back-buffer pixels (0.4: max 3440,1440)
         constexpr std::uint64_t kVtMenuControlsId = 897854;       // receiver at +0x00, 0.3 (hooked there)
         constexpr std::uint64_t kVtPlayerControlsId = 1410640;    // receiver at +0x00, 0.3 (hooked there)

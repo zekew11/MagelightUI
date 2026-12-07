@@ -52,7 +52,7 @@ namespace MgTest
         data.CompatibleVersions({ F4SE::RUNTIME_1_10_984, F4SE::RUNTIME_1_11_240 });                \
         return data;                                                        \
     }();                                                                    \
-    F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* a_f4se) { return MgTest::Load(a_f4se, ON_DATA_LOADED); }
+    /* F4SE 0.6.23 (Old-Gen 1.10.163) loads through Query; 0.7.x never calls it. */     F4SE_EXPORT bool F4SEPlugin_Query(const F4SE::QueryInterface* a_f4se, F4SE::PluginInfo* a_info)     {                                                                               a_info->infoVersion = F4SE::PluginInfo::kVersion;                           a_info->name = NAME;                                                        a_info->version = 1;                                                        return !a_f4se->IsEditor() && a_f4se->RuntimeVersion() == F4SE::RUNTIME_1_10_163;     }                                                                           F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* a_f4se) { return MgTest::Load(a_f4se, ON_DATA_LOADED); }
 
 #else
 

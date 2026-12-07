@@ -6,10 +6,12 @@
 # first commit; that repo's "Modding Exception" covers linking with the game's code, not a
 # plugin's own, so no libxse commit since May 2025 may go into the plugin. No GPL code here.
 #
-# Built for Next-Gen ids only (ENABLE_FALLOUT_NG): Anniversary (1.11.x), the first target
-# (D1), uses the NG id space wherever an address did not move. Old-Gen and VR are off (D1
-# later, D3). Magelight's own addresses live in its game seam with their AE ids; never call
-# an inline function of this library whose id is NG-only or OG-only (PortingPlan.md 2.2).
+# Built for Old-Gen and Next-Gen ids (ENABLE_FALLOUT_F4, ENABLE_FALLOUT_NG): REL::RelocationID
+# picks the OG id on 1.10.163 and the NG id after it; Anniversary (1.11.x, D1) uses the NG id
+# space wherever an address did not move. VR is off (D3). Magelight's own addresses live in its
+# game seam with an id per runtime; never call an inline function of this library whose id is
+# missing on one of them (PortingPlan.md 2.2). With OG off, a RelocationID gave the NG id on OG
+# too, which the OG address library lacks (Phase 10c).
 #
 # Patches (each upstreamable; "MG:" marks every changed line):
 #   0001  IDDB::id2offset demands an exact id match on flat too (it did only on VR, so an id
@@ -40,7 +42,7 @@ vcpkg_cmake_configure(
     OPTIONS
         -DBUILD_TESTS=OFF
         -DF4SE_SUPPORT_XBYAK=OFF
-        -DENABLE_FALLOUT_F4=OFF
+        -DENABLE_FALLOUT_F4=ON
         -DENABLE_FALLOUT_NG=ON
         -DENABLE_FALLOUT_VR=OFF
 )

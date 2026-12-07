@@ -32,9 +32,10 @@ namespace Magelight::Game
     void SetTaskMainThread(DWORD id) noexcept;   // GameFO4.cpp: the thread a task must run on (AddTask)
 }
 
-// The plugin record F4SE reads before loading (the NG-style F4SEPlugin_Version). The version derives from CMake
+// The plugin record F4SE 0.7.x reads before loading (F4SEPlugin_Version). The version derives from CMake
 // (PLUGIN_VERSION_MAJOR/MINOR/PATCH/BUILD, PortingPlan.md D6), the single source of truth. Address-library ids only:
-// AE 1.11.240 (D1) and NG 1.10.984 (Phase 10b; the seam picks the ids that differ, GameFO4.cpp RuntimeId).
+// AE 1.11.240 (D1), NG 1.10.984 (Phase 10b) and OG 1.10.163 (Phase 10c); the seam picks each runtime's ids
+// (GameFO4.cpp RuntimeId). OG's F4SE 0.6.23 never reads this record: it loads through F4SEPlugin_Query below.
 F4SE_EXPORT constinit auto F4SEPlugin_Version = []() noexcept {
     F4SE::PluginVersionData data{};
     data.PluginVersion({ PLUGIN_VERSION_MAJOR, PLUGIN_VERSION_MINOR, PLUGIN_VERSION_PATCH, PLUGIN_VERSION_BUILD });
@@ -47,6 +48,16 @@ F4SE_EXPORT constinit auto F4SEPlugin_Version = []() noexcept {
     data.CompatibleVersions({ F4SE::RUNTIME_1_10_984, F4SE::RUNTIME_1_11_240 });
     return data;
 }();
+
+// F4SE 0.6.23 (Old-Gen) loads a plugin through Query then Load, and has no preload phase (PreloadRuntime runs in
+// Load on every runtime). F4SE 0.7.x never calls this. Old-Gen 1.10.163 only, and never the Creation Kit.
+F4SE_EXPORT bool F4SEPlugin_Query(const F4SE::QueryInterface* a_f4se, F4SE::PluginInfo* a_info)
+{
+    a_info->infoVersion = F4SE::PluginInfo::kVersion;
+    a_info->name = "Magelight";
+    a_info->version = (PLUGIN_VERSION_MAJOR << 24) | (PLUGIN_VERSION_MINOR << 16) | (PLUGIN_VERSION_PATCH << 8) | PLUGIN_VERSION_BUILD;
+    return !a_f4se->IsEditor() && a_f4se->RuntimeVersion() == F4SE::RUNTIME_1_10_163;
+}
 
 // A file sink opened by its wide path. spdlog's file sinks take a narrow name and open it through the ANSI code page,
 // and path::string() throws for a profile folder that code page cannot spell.
@@ -203,7 +214,7 @@ F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* a_f4se)
     Magelight::Papyrus::Register();   // before the runtime check: scripts must always find their natives
 
     Magelight::InstallCrashTelemetry();
-    Magelight::SysInfo::LogPlatform(std::format("Fallout 4 {} {}, F4SE {}", REL::Module::IsAE() ? "AE" : "NG",
+    Magelight::SysInfo::LogPlatform(std::format("Fallout 4 {} {}, F4SE {}", REL::Module::IsF4() ? "OG" : REL::Module::IsAE() ? "AE" : "NG",
         REL::Module::get().version().string("."), a_f4se->F4SEVersion().string(".")));
 
     // Load the Ultralight runtime DLLs from Data/F4SE/Plugins/Magelight/ NOW, before any delay-loaded import fires.
