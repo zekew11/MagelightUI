@@ -9,8 +9,10 @@ scripted fails loudly rather than shipping a bad zip.
 Fallout 4 build may ship the renamed Ultralight runtime on the terms below. The zips' layout is `F4SE\` where this
 file says `SKSE\`, the smoke test is the Fallout 4 run in Handoff.md, and the gamepad layer (Phase 5) and the soak
 (Phase 9) are still open. Versions are four numbers (D6): CMake's `1.10.0.0` is upstream 1.10.0's first Fallout 4
-build, packaged with `tools\package.ps1 -Version 1.10.0.0 -Suffix -fo4`; the fourth number counts Fallout 4 builds
-on that base, and the packed host version (`hostVersionNumber`, `minHost`) is the first three's.
+build, packaged with `tools\package.ps1 -Version 1.10.0.0` into `Magelight-FO4-<ver>.zip` (and its `-DevTools`,
+`-Examples` and `-pdb` zips); the fourth number counts Fallout 4 builds on that base, and the packed host version
+(`hostVersionNumber`, `minHost`) is the first three's. The mod's name is **Magelight-FO4** wherever a player sees it:
+the zips, the Nexus page's title (MO2 names a Nexus download's mod after it), and the mod a manager installs.
 
 - **Ultralight licence.** A public release relies on section 2.3 (Limited Commercial
   Distribution) of the Ultralight Free License Agreement; section 2.2 covers academic

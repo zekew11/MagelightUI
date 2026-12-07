@@ -381,8 +381,8 @@ Carried from Phase 2 (still open unless marked):
 - Work on branch `fo4-port`. **Commit locally, never push** unless asked. `origin` is the user's fork
   (zekew11/MagelightUI) and `upstream` is Severause's: run `git remote -v` before any push.
 - Commit messages: no double quotes; end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
-- Spikes deploy into the MO2 mod **"Magelight FO4 Spikes"**
-  (`%LOCALAPPDATA%\ModOrganizer\Fallout 4\mods\Magelight FO4 Spikes\F4SE\Plugins`), never the Steam Data folder.
+- Spikes deploy into the MO2 mod **"Magelight-FO4"**
+  (`%LOCALAPPDATA%\ModOrganizer\Fallout 4\mods\Magelight-FO4\F4SE\Plugins`), never the Steam Data folder.
   Deploy only with the game closed.
 - Claude can't play the game: give the user a short numbered play script, then read the log yourself.
 - The user handles outside contact (alandtse, Severause).
@@ -417,7 +417,7 @@ Carried from Phase 2 (still open unless marked):
 
 ## Deployed right now
 
-The D7 build (built with `build.ps1 -Examples`) is in the MO2 mod "Magelight FO4 Spikes": `F4SE\`,
+The D7 build (built with `build.ps1 -Examples`) is in the MO2 mod "Magelight-FO4": `F4SE\`,
 `Interface\`, `Magelight\` (the example manifest mods), `Scripts\` (`Magelight.pex`, `MagelightScriptDemo.pex`,
 `MagelightScriptDemoQuest.pex`) and `MagelightScriptDemo.esp` at the mod's root (the user enables it in MO2). The D7 spike
 (`MgSpikeD7.dll`, its scripts and `MgSpikeD7.esp`) is there too; it only answers its own test events.

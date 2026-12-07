@@ -253,7 +253,7 @@ build.ps1                   build → C:\b\mgl (or MG_BUILD_DIR), stage → <tha
   default to the same stage, so a second checkout can build without the shared directory.
 - Frontend: `cd frontend && npm run build` → `views/app/` (committed; DLL build needs no node).
 - Deploy the stage to your test targets, game closed (`Get-Process Fallout4`): on this branch only into the MO2
-  mod `Magelight FO4 Spikes` of each instance (`%LOCALAPPDATA%\ModOrganizer\Fallout 4\mods\...` for AE, `Fallout 4-NG`
+  mod `Magelight-FO4` of each instance (`%LOCALAPPDATA%\ModOrganizer\Fallout 4\mods\...` for AE, `Fallout 4-NG`
   and `Fallout 4-OG` for the Next-Gen and Old-Gen installs), never a game's Data folder;
   examples' `.esp` files go to the mod root. Zip: `tools\package.ps1 -Version <ver> -Suffix -dev`
   (never `Compress-Archive`: it writes `\` into entry names). The Papyrus compile needs the Creation Kit's compiler

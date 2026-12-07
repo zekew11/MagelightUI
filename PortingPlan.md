@@ -45,7 +45,7 @@ confirmed against the game. Phase 0 exists to confirm or correct them before any
 | D3 | Fallout 4 VR | **Deferred until the flat plugin is complete.** Keep the VR sources in the tree but out of the build, so upstream VR fixes still merge. |
 | D4 | Repository strategy | **Decided (as recommended).** Convert in place on this branch (Fallout 4 only), and move engine calls behind a thin seam (`src/Game*.cpp/.h`, Phase 1.4). Then `Magelight.cpp` changes little compared with upstream, and upstream fixes to the game-agnostic logic keep merging. No single binary for both games: there are 580 `RE::` uses in `Magelight.cpp` alone, and the two engines' rules would interleave. |
 | D5 | **Ultralight licence / DLL rename permission** | **In progress; not expected to be an issue.** We are in contact with Severause. `build.ps1` says the written permission from Ultralight to rename and patch its DLLs is *the author's* (Severause's), and that other mods must not rename them. Confirm in writing that a Fallout 4 build may use the renamed runtime under the Free licence terms before anything is published. Development builds are not affected. |
-| D6 | Product identity and version | **Decided.** Keep `Magelight.dll`, `Magelight_RequestApi`, and the manifest folder `Data/Magelight/<ModId>/`. The version line starts at **`1.10.0.0-fo4`**. The first three numbers are the upstream Magelight version the build is based on. The fourth counts Fallout 4 builds on that base (`1.10.0.1-fo4`, `1.10.0.2-fo4`, …). Merging a new upstream Magelight version moves the first three to match it and resets the fourth to 0. CMake's `project(... VERSION a.b.c.d)` carries all four numbers, and `-fo4` is a suffix in the zip name and CHANGELOG. Say so in CHANGELOG. |
+| D6 | Product identity and version | **Decided.** Keep `Magelight.dll`, `Magelight_RequestApi`, and the manifest folder `Data/Magelight/<ModId>/`. The version line starts at **`1.10.0.0-fo4`**. The first three numbers are the upstream Magelight version the build is based on. The fourth counts Fallout 4 builds on that base (`1.10.0.1-fo4`, `1.10.0.2-fo4`, …). Merging a new upstream Magelight version moves the first three to match it and resets the fourth to 0. CMake's `project(... VERSION a.b.c.d)` carries all four numbers, and `-fo4` marks the CHANGELOG's headings. The mod's name for players is **Magelight-FO4** (decided 2026-12-06): the zips are `Magelight-FO4-<ver>.zip` (`tools/package.ps1`'s default on this branch), and the Nexus page and the installed mod carry it. Say so in CHANGELOG. |
 | D7 | How Papyrus receives host events | **Decided 2026-12-06:** F4SE's external events. A script calls `RegisterForExternalEvent("Magelight_<Event>", "Callback")`; the host walks `GetExternalEventRegistrations` and calls each callback with `DispatchMethodCall`, giving `(string strArg, int view)`. The spike `spikes/fo4/d7-events` passed on AE (`docs/FO4_RESEARCH.md` D7). The registrations live in F4SE's cosave. |
 
 ### 2.1 D2 research (checked 2026-12-03 against GitHub and the sources)
@@ -247,7 +247,7 @@ message API, and the text-entry flag.
 `cmake/PCH.h`.
 
 1.2 `CMakeLists.txt`: drop the VR sources from the build (option `MG_VR OFF`), keep the targets, and set the
-version to `1.10.0.0` (D6: four numbers, with `-fo4` added in packaging).
+version to `1.10.0.0` (D6: four numbers; the zips are named `Magelight-FO4-<ver>`).
 
 1.3 `build.ps1`:
 - stage `F4SE\Plugins\Magelight\…`;

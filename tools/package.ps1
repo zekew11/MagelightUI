@@ -6,17 +6,17 @@
 #
 # Packaging is a release gate: tools\check_stage.ps1 runs against the stage first
 # (a stage that fails lint does not zip; a release carries Magelight.pex), and a
-# MagelightUI-<ver>-pdb.zip symbols archive lands beside the zips (keep it with
+# <Name>-<ver>-pdb.zip symbols archive lands beside the zips (keep it with
 # the release, never ship it to players). The full checklist: RELEASING.md.
 #
 # Every zip is a plain Data-root layout (F4SE\, Scripts\, ... at the top), so a
 # mod manager installs it with no installer and no choices:
-#   MagelightUI-<ver>.zip           the runtime: what a player needs to run mods that use
+#   <Name>-<ver>.zip                the runtime: what a player needs to run mods that use
 #                                   Magelight, and nothing else. The licence folder is part
 #                                   of it (Ultralight's EULA and NOTICES are distribution terms).
-#   MagelightUI-<ver>-DevTools.zip  the WebKit Web Inspector and the host's dev pages
+#   <Name>-<ver>-DevTools.zip       the WebKit Web Inspector and the host's dev pages
 #                                   (views\probe, views\app, views\*.html), for mod authors.
-#   MagelightUI-<ver>-Examples.zip  Magelight\<ModId>\ (the example mods), for mod authors.
+#   <Name>-<ver>-Examples.zip       Magelight\<ModId>\ (the example mods), for mod authors.
 # The runtime zip's F4SE\, Interface\ and Scripts\ are also what another mod bundles
 # (docs/DISTRIBUTION.md).
 #
@@ -26,6 +26,9 @@
 param(
     [Parameter(Mandatory = $true)][string]$Version,
     [string]$Suffix = "",
+    # The zips' name, which is also the mod name a mod manager suggests on install (MO2 takes it from the file name).
+    # This branch builds Fallout 4 only: Magelight-FO4 (PortingPlan.md D6). Skyrim's is MagelightUI.
+    [string]$Name = "Magelight-FO4",
     [string]$Out = "",
     [string]$Stage = $(if ($env:MG_BUILD_DIR) { Join-Path $env:MG_BUILD_DIR 'stage' } else { 'C:\b\mgl\stage' })
 )
@@ -125,7 +128,7 @@ function Write-Zip([string]$Folder, [string]$ZipPath) {
     Write-Host ("{0} ({1} MB, {2} files)" -f $ZipPath, $mb, $n)
     return $n
 }
-$base = Join-Path $Out ("MagelightUI-" + $Version + $Suffix)
+$base = Join-Path $Out ($Name + "-" + $Version + $Suffix)
 Write-Host "runtime:  " -NoNewline; $null = Write-Zip $runtime ($base + ".zip")
 Write-Host "devtools: " -NoNewline; $null = Write-Zip $dev ($base + "-DevTools.zip")
 Write-Host "examples: " -NoNewline; $null = Write-Zip $ex ($base + "-Examples.zip")

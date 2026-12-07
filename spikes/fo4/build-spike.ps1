@@ -6,7 +6,7 @@
 # overrides the root). The toolchain discovery is build.ps1's (VS 18 BuildTools are invisible
 # to vswhere on some machines; standalone vcpkg only).
 #
-# -Deploy copies the DLL (and PDB) into the MO2 mod "Magelight FO4 Spikes" of the Fallout 4
+# -Deploy copies the DLL (and PDB) into the MO2 mod "Magelight-FO4" of the Fallout 4
 # instance (MG_MO2_MODS overrides the mods folder), as F4SE\Plugins\<dll>, and the spike's data\
 # folder, if any, to the mod's root. Refused while
 # Fallout4.exe runs. Enable the mod in MO2 once; launch F4SE through MO2.
@@ -72,7 +72,7 @@ Write-Host "built: $($dll.FullName)" -ForegroundColor Green
 if ($Deploy) {
     if (Get-Process Fallout4 -ErrorAction SilentlyContinue) { Write-Host "Fallout4.exe is running - close it first" -ForegroundColor Red; exit 1 }
     $mods = if ($env:MG_MO2_MODS) { $env:MG_MO2_MODS } else { Join-Path $env:LOCALAPPDATA 'ModOrganizer\Fallout 4\mods' }
-    $dest = Join-Path $mods 'Magelight FO4 Spikes\F4SE\Plugins'
+    $dest = Join-Path $mods 'Magelight-FO4\F4SE\Plugins'
     New-Item -ItemType Directory -Force $dest | Out-Null
     Copy-Item $dll.FullName $dest -Force
     $pdb = [IO.Path]::ChangeExtension($dll.FullName, '.pdb')
@@ -80,8 +80,8 @@ if ($Deploy) {
     # A spike's data\ folder (e.g. Interface\*.swf) goes to the mod's root, as Data\ sees it.
     $data = Join-Path $src 'data'
     if (Test-Path $data) {
-        Copy-Item (Join-Path $data '*') (Join-Path $mods 'Magelight FO4 Spikes') -Recurse -Force
-        Write-Host "deployed data\ to $(Join-Path $mods 'Magelight FO4 Spikes')" -ForegroundColor Green
+        Copy-Item (Join-Path $data '*') (Join-Path $mods 'Magelight-FO4') -Recurse -Force
+        Write-Host "deployed data\ to $(Join-Path $mods 'Magelight-FO4')" -ForegroundColor Green
     }
     Write-Host "deployed to $dest" -ForegroundColor Green
 }

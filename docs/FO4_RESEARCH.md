@@ -5,7 +5,7 @@ built with `spikes\fo4\build-spike.ps1 -Spike <spike> [-Deploy]`. Every **(verif
 confirmed or corrected here before Phase 1.
 
 Test setup: Fallout 4 **1.11.240** (Steam), F4SE **1.11.240** build, Address Library for F4SE Plugins (all bins up
-to `version-1-11-240-0.bin`) in MO2. Spike plugins deploy to the MO2 mod **Magelight FO4 Spikes**
+to `version-1-11-240-0.bin`) in MO2. Spike plugins deploy to the MO2 mod **Magelight-FO4**
 (`F4SE\Plugins\`). Logs: `My Games\Fallout4\F4SE\<plugin>.log`.
 
 Tools: Ghidra 12.2 (`C:\Tools\ghidra_12.2_PUBLIC`, Temurin JDK 25; JDK 21 is too old), JPEXS FFDec 26.6.0, x64dbg. The Fallout 4
