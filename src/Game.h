@@ -138,8 +138,8 @@ namespace Magelight::Game
 
     inline constexpr const char* kFocusMenuName = "MagelightFocus";
     inline constexpr const char* kOverlayMenuName = "MagelightOverlay";
-    inline constexpr int kFocusMenuDepth = 10;    // above SA's carrier (0), below the Cursor Menu
-    inline constexpr int kOverlayMenuDepth = 9;   // over the game's menus and HUD, under the focus menu
+    /// The focus menu's depth on the game's own scale (Skyrim 10, Fallout 4 18), as MenuInfo::depth reads it.
+    int FocusMenuDepth() noexcept;
 
     enum class OwnMenu : std::uint8_t { kFocus, kOverlay };
 

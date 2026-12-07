@@ -109,14 +109,25 @@ namespace Magelight::Papyrus {
                 nullptr);
         }
 
+        // A C++ exception (an allocation in the argument building) is not a fault: it passes on to OnRegistrant's
+        // catch, unwinding DispatchOne's objects as it goes, and ends that call alone.
+        int FaultFilter(Delivery* d, DWORD code) noexcept
+        {
+            constexpr DWORD kMsvcCxxException = 0xE06D7363;
+            if (code == kMsvcCxxException) return EXCEPTION_CONTINUE_SEARCH;
+            d->fault = code;
+            return EXCEPTION_EXECUTE_HANDLER;
+        }
+
         // An SEH frame of its own (no objects with destructors here): a fault in the call ends that call, inside
         // F4SE's callback, so F4SE's frames return normally and give back the registrations lock they hold. A guard
         // further out (the v4 sink's) unwound past them and left it held: the next load waited on it for good.
-        int GuardedDispatch(Delivery* d, std::uint64_t handle, const char* script, const char* callback) noexcept
+        // Not noexcept: a C++ exception goes through it (FaultFilter).
+        int GuardedDispatch(Delivery* d, std::uint64_t handle, const char* script, const char* callback)
         {
             __try {
                 return DispatchOne(d, handle, script, callback) ? 1 : 0;
-            } __except (d->fault = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
+            } __except (FaultFilter(d, GetExceptionCode())) {
                 return -1;
             }
         }

@@ -1,8 +1,8 @@
-# The game seam (Phase 1.4)
+# The game seam
 
-Working document for PortingPlan.md Phase 1.4 (decision D4): every engine call the host makes moves behind
-`src/Game.h`, so `Magelight.cpp` and the other host files keep only game-agnostic logic and their diff against
-upstream stays small. Delete this file when Phase 1 is done; its design notes go into `CLAUDE.md` then.
+Every engine call the host makes goes through `src/Game.h` (PortingPlan.md decision D4), so `Magelight.cpp` and the
+other host files keep only game-agnostic logic and their diff against upstream stays small. This file is the seam's
+reference: its shape, the per-runtime addresses, and how the host was moved behind it (Phase 1.4, kept as history).
 
 ## Shape
 
@@ -12,8 +12,9 @@ upstream stays small. Delete this file when Phase 1 is done; its design notes go
   - `namespace GameHost`: what the engine tells the host (Cancel reached the focus menu, the game closed it, a
     menu opened, an input event, the overlay's PostDisplay ...). Declared in `Game.h`, defined in the host.
 - **`src/GameFO4.cpp`**: the Fallout 4 implementation, and every engine address the host uses, as a `RuntimeId`
-  with its AE, NG and OG ids (vtables keep one id on all three), and its source (section 2.2's rules: resolved and checked at load, a failure turns that
-  feature off with a log line). The engine-facing classes live here: the focus and overlay menus (IMenu
+  with its AE, NG and OG ids (vtables keep one id on all three), and its source (section 2.2's rules: resolved for
+  the running runtime, a code address's first bytes checked at its first use, OG's own where they differ; a failure
+  turns that feature off with a log line). The table is below. The engine-facing classes live here: the focus and overlay menus (IMenu
   subclasses), the input sinks, the keyboard-device hook, the CursorMenu hooks. They translate engine messages
   into `GameHost` calls and hold no host policy.
 - **`src/GameSkyrim.cpp`** (temporary scaffold): the same interface over CommonLibSSE-NG, filled first, so each
@@ -22,14 +23,55 @@ upstream stays small. Delete this file when Phase 1 is done; its design notes go
   `MagelightPapyrus.cpp`, `MagelightSound.cpp` and `src/MagelightVR/`, so upstream changes still merge.
 - **Logging** goes through `MgLog::info / warn / error` (`src/GameLog.h`, a namespace alias of the extender's logger; not `Log`, which `MagelightFonts.cpp` uses),
   so the 519 `SKSE::log::` calls changed by a mechanical rename (done, step 1).
-- **Papyrus** stays a per-game file (`MagelightPapyrus.cpp`): its natives are engine-typed by nature. Phase 1 builds
-  it as a stub on Fallout 4; Phase 7 binds the natives (0.7: `BindNativeMethod` with `std::monostate`).
+- **Papyrus** and **sounds** are per-game files (`MagelightPapyrusFO4.cpp`, `MagelightSoundFO4.cpp`; Skyrim's
+  `MagelightPapyrus.cpp`, `MagelightSound.cpp`): natives are engine-typed by nature. Fallout 4 binds them with
+  `BindNativeMethod` (0.7) and delivers host events as F4SE external events (D7). The plugin entry is per-game too
+  (`MainFO4.cpp`, Skyrim's `main.cpp`).
+- **What is not real on Fallout 4 yet:** the gamepad (`ReadGamepad` gives no pad, `HasGamepadLayer` is false;
+  Phase 5) and the cursor pin (`InstallCursorPin`). The other stubs in `GameFO4.cpp` are Skyrim-only features
+  (the cursor draw skip, the free-camera copy) that have no Fallout 4 counterpart.
 
-## Areas, in the order they move
+## Addresses on the three runtimes
 
-Each step leaves the Skyrim build compiling (and its behaviour unchanged); `tools/engine_uses.py` shows what is
-left. The Fallout 4 column is what `GameFO4.cpp` needs (Phase 0 findings, `docs/FO4_RESEARCH.md`); "stub" means
-Phase 1 returns a safe default and logs once.
+`GameFO4.cpp` is the source of truth; this table is what the spikes found (Handoff.md, Phases 10b / 10c). A
+`RuntimeId` is `{ ae, ng, og }`, chosen by the game's version (OG 1.10.163, NG 1.10.984, AE 1.11.240). AE's id is
+the Anniversary address library's own where an address moved, else NG's (one number in the AE / NG column).
+
+| Seam | AE / NG | OG | How it was checked |
+|---|---|---|---|
+| RendererData slot | 2704429 | 1235449 | swapchain (+0x70) in dxgi, back view (+0x88) in d3d11 |
+| UI slot | 4796314 / 2689028 | 548587 | RTTI UI, F4SE; stack +0x190, pause +0x1E0, names at IMenu +0x50 |
+| MemoryManager getter | 4471522 / 2193197 | 343176 | AE prologue |
+| Allocate / Deallocate | 2267872 / 2267874 | 652767 / 1582181 | AE prologues |
+| ShowHUDMessage | 2222440 | 1163005 | same body, one more push (OG prologue) |
+| PlayMenuSound | 2249707 | 1227993 | AE prologue |
+| DispatchMethodCall (VM slot 0x2E) | 2315167 | 1392276 | same frame; OG takes the game's own argument functor |
+| ControlMap slot | 4799307 / 2692014 | 325206 | text entry +0x140 rose with the console |
+| RegisterMenu | 2284766 | 1519575 | F4SE; same TLS shape (OG prologue) |
+| AddMessage | 2284929 | 1182019 | its calls load the queue slot (OG prologue) |
+| UIMessageQueue slot | 4796377 / 2689091 | 82123 | F4SE; AddMessage's calls |
+| BSScaleformManager slot | 4796889 / 2689600 | 106578 | RTTI, F4SE; all 31 LoadMovie calls load it |
+| LoadMovie | 2287422 | 1526234 | F4SE; same shape (OG prologue) |
+| IMenu ctor / dtor | 2287369 / 2287370 | 660909 / 1444883 | the only two functions that load IMenu's vtable |
+| IMenu deleting dtor, input thunk | 2287397 / 2287396 | 42932 / 505153 | vtable slots |
+| IMenu ProcessMessage / AdvanceMovie | 2287371 / 2287372 | 819719 / 1165196 | slots 3 / 4, F4SE; CursorMenu slot 4 the same |
+| BSFixedString(const char*) | 2268666 | 640273 | F4SE; same ops reordered (OG prologue) |
+| ~BSFixedString | 2268670 | 1204430 | AE's is a `jmp` to release; OG's release has its own prologue |
+| Renderer::Present | 2276834 | 700869 | AE prologue at 5 places; the one whose body matches AE's |
+| BSInputEnableManager slot | 4796297 / 2689007 | 781703 | all 21 AllocateNewLayer and 47 EnableUserEvent calls load it |
+| AllocateNewLayer / EnableUserEvent | 2268244 / 2268263 | 537494 / 1432984 | AE prologues |
+| MenuCursor slot | 4803837 / 2696546 | 695696 | RTTI; position +0x24 / +0x28 |
+
+Vtables, one id on all three: IMenu 1345832 (19 slots), IMenu input 986550, CursorMenu 245579 (slot 4 hooked),
+MenuControls 897854 and PlayerControls 1410640 (slot 0 hooked), BSPCKeyboardDevice 553595 (slot 1, Poll), the
+Papyrus VM 614600 (slot 0x2E checked). Six functions have an OG prologue of their own: ShowHUDMessage,
+RegisterMenu, AddMessage, LoadMovie and the BSFixedString constructor and destructor.
+
+## Areas, in the order they moved (Phase 1.4, history)
+
+Each step left the Skyrim build compiling (and its behaviour unchanged); `tools/engine_uses.py` shows what is
+left. The last column is what Phase 1 planned for `GameFO4.cpp` (Phase 0 findings, `docs/FO4_RESEARCH.md`); every
+"stub" there has since been made real (Phases 2-8) but the gamepad, see above.
 
 | # | Area | Host sites (Magelight.cpp unless named) | Seam (`Game::` / `GameHost::`) | Fallout 4 (Phase 1) |
 |---|---|---|---|---|
@@ -46,15 +88,16 @@ Phase 1 returns a safe default and logs once.
 | 11 | Input (done) | `InputSink`, `GamepadSink`, `QueueInput`, `BeginGamepadBatch`, `EndGamepadBatch`, `Hook_KeyboardPoll`, `InstallKeyboardMute`, `RegisterInputSink` | `Game::InstallInput`, `InstallKeyboardMute`, `CursorPosition / SetCursorPosition`, `ReadGamepad`, `InputEvent`; `GameHost::BeginInputBatch / OnInputEvent / EndInputBatch` (two stages: pad, main), `KeyboardMuted`, `OnMutedPollBegin / OnKeyDeviceRead / OnMutedKey / OnMutedPollEnd` | 0.3 / 0.3b: device manager, `BSPCKeyboardDevice::Poll`; Phase 1 stub |
 | 12 | Papyrus | `MagelightPapyrus.cpp` | per-game file | Phase 7 (stub in Phase 1) |
 
-**Status (2026-12-05):** areas 1 to 11 are done. `Magelight.cpp`, `MagelightApi4.cpp`, `MagelightSysInfo.cpp`,
-`MagelightGameTask.h`, `MagelightManifest.cpp` and `MagelightDevWatch.cpp` make no engine call and get the extender's
-headers only through `GameLog.h`. Per-game files: `main.cpp`, `MagelightPapyrus.cpp`, `MagelightSound.cpp`, `GameLog.h`,
-`cmake/PCH.h` and `GameSkyrim.cpp` (`GameFO4.cpp` next). The Skyrim build passes `check_stage.ps1`.
+**Status:** all twelve areas are done (1-11 on 2026-12-05, Papyrus in Phase 7). `Magelight.cpp`, `MagelightApi4.cpp`,
+`MagelightSysInfo.cpp`, `MagelightGameTask.h`, `MagelightManifest.cpp` and `MagelightDevWatch.cpp` make no engine call
+and get the extender's headers only through `GameLog.h`. Per-game files on Fallout 4: `MainFO4.cpp`, `GameFO4.cpp`,
+`MagelightPapyrusFO4.cpp`, `MagelightSoundFO4.cpp`, `GameLog.h` and `cmake/PCH.h`; Skyrim's (`main.cpp`,
+`GameSkyrim.cpp`, `MagelightPapyrus.cpp`, `MagelightSound.cpp`) stay in the tree, not built.
 
 Skyrim VR code (`src/MagelightVR/`, the VR keyboard device, `IsVR` branches) leaves the build in step 1.2 (`MG_VR
 OFF`); its sites call `Game::IsVR()`, which is false on Fallout 4, until Phase 11.
 
-## Inventory at the start (2026-12-05)
+## Inventory at the start (2026-12-05, history)
 
 Generated by `python -I tools/engine_uses.py <files> --markdown`. Excludes `SKSE::log` (area 1).
 

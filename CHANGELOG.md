@@ -130,7 +130,10 @@ porting plan is PortingPlan.md; what has been run in game is in docs/TROUBLESHOO
   hook run wherever F4SE drains them (logged), not held for a frame that would never come. The input hooks are
   installed both or neither, each original stored before its slot goes live, and a slot already holding one of
   ours is refused (a half-done install could recurse on the first input). `QueryCapability("gamepad")` is 0 on
-  Fallout 4 until the gamepad layer is ported.
+  Fallout 4 until the gamepad layer is ported. A menu's depth is compared with the focus menu's on the game's own
+  scale (Fallout 4's focus menu is at 18, not Skyrim's 10). The toggle key closes UI mode from the window only while
+  the keyboard is muted (with no mute the input stage sees it too, and one press closed and reopened). A C++
+  exception in a script call ends that call, not script delivery for the session.
 - **No stall reports at quick loads (1.10.0.1).** F4SE sends the load's start off the main thread, and the host acts
   on it only after the load, so the stall watchdog took the gap as a stall; it now skips a gap a load began in.
 

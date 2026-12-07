@@ -72,17 +72,22 @@
 //    call, outside the host's locks (calling back into the API is allowed).
 //  - const char* arguments are valid only for the duration of the call.
 //
-// Fallout 4 (the fo4-port build, Anniversary 1.11.x, flat): the same DLL name,
-// export, structs and rules; read "SKSE" below as F4SE. Two differences:
+// Fallout 4 (the fo4-port build: Anniversary 1.11.240, Next-Gen 1.10.984 and
+// Old-Gen 1.10.163, flat; no Fallout 4 VR): the same DLL name, export, structs
+// and rules; read "SKSE" in this header as F4SE. Three differences:
 //  - F4SE drains its task queue on game job threads too, in play and in a
 //    load. The host holds any of its own tasks that lands off the main thread
-//    and runs it at the start of the main thread's next frame, so PostGameTask's
-//    fn and GameThread events always run on the main thread, often inside the
-//    game's Present. Your own F4SE AddTask calls get no such hold. A task that
-//    posts itself again spins the main thread for good (F4SE drains until the
-//    queue is empty): wait for a later frame some other way.
+//    and runs it on the main thread, before any later host task and at the
+//    latest at the start of its next frame, so PostGameTask's fn and GameThread
+//    events always run on the main thread, in the host's order, often inside
+//    the game's Present. Your own F4SE AddTask calls get no such hold, so a
+//    PostGameTask is not ordered against them there: do not sequence the two.
+//    A task that posts itself again spins the main thread for good (F4SE
+//    drains until the queue is empty): wait for a later frame some other way.
 //  - Papyrus scripts receive host events through F4SE's external events
 //    ("Magelight_<Event>"), not ModEvents (docs/PAPYRUS.md).
+//  - No gamepad layer yet: QueryCapability("gamepad") is 0, and
+//    SetViewGamepad is accepted but no pad reaches a page.
 //
 // Geometry (v1-v3): x/y are pixels from the swapchain's top-left; negative
 // x/y anchor from the right/bottom edge. w == 0 && h == 0 = fullscreen

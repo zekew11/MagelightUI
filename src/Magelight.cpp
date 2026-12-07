@@ -4152,6 +4152,8 @@ namespace Magelight {
     // its typing. The lparam scancode is the DirectInput code; extended keys
     // (arrows, Page Up/Down, Home/End/Insert/Delete) carry bit 24 and map to
     // the 0x80+ range. Auto-repeat (bit 30) never re-fires.
+    static std::atomic<bool> s_keyboardMuteHooked{ false };   // Game::InstallKeyboardMute succeeded (InstallKeyboardMute)
+
     static void PeekHotkey(LPARAM lparam)
     {
         if (lparam & (1 << 30)) return;
@@ -4159,8 +4161,10 @@ namespace Magelight {
         if (!scan) return;
         const std::uint32_t dx = scan | ((lparam & (1 << 24)) ? 0x80u : 0u);
         // The host's toggle key always leaves UI mode (docs/PAPYRUS.md). While the keyboard device is muted the input
-        // stage never sees it, so the window takes it here, as it takes Escape (FO4 run, 2026-12-05).
-        if (dx == s_toggleKey.load() && dx != 0) {
+        // stage never sees it, so the window takes it here, as it takes Escape (FO4 run, 2026-12-05). Only then: with
+        // no mute (VR, or a poll hook that failed) the stage's ToggleVisible sees the same press, and two posts
+        // would close and reopen the toggle view.
+        if (dx == s_toggleKey.load() && dx != 0 && s_keyboardMuteHooked.load() && GameHost::KeyboardMuted()) {
             MgLog::info("Magelight: toggle key via window - leaving UI mode");
             GameTask::Post([]() { SetUIMode(false); });
             return;
@@ -11862,7 +11866,7 @@ float4 ps_straight(VSOut i) : SV_Target {
         bool takesPad = false;
         if (opening) {
             Game::MenuInfo m;
-            takesPad = Game::FindMenu(n, m) && m.usesMenuContext && m.depth >= Game::kFocusMenuDepth;
+            takesPad = Game::FindMenu(n, m) && m.usesMenuContext && m.depth >= Game::FocusMenuDepth();
         }
         std::lock_guard<std::mutex> lk(s_padMenusMutex);
         if (takesPad) s_padMenus.insert(std::string(n));
@@ -12436,8 +12440,10 @@ float4 ps_straight(VSOut i) : SV_Target {
             MgLog::info("Magelight: keyboard device poll NOT hooked (VR — the sink is the typing path)");
             return;
         }
-        if (Game::InstallKeyboardMute())
+        if (Game::InstallKeyboardMute()) {
+            s_keyboardMuteHooked.store(true);
             MgLog::info("Magelight: keyboard device poll hooked (muted while UI mode is on)");
+        }
     }
 
     void RegisterInputSink()

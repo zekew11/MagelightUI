@@ -13,6 +13,13 @@
 
 namespace Magelight::Game
 {
+    namespace
+    {
+        constexpr int kFocusMenuDepth = 10;    // above SA's carrier (0), below the Cursor Menu
+        constexpr int kOverlayMenuDepth = 9;   // over the game's menus and HUD, under the focus menu
+    }
+    int FocusMenuDepth() noexcept { return kFocusMenuDepth; }
+
     bool HasTaskQueue() noexcept { return SKSE::GetTaskInterface() != nullptr; }
 
     bool AddTask(std::function<void()> fn)

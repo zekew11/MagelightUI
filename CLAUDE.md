@@ -43,7 +43,10 @@ src/PageRootCore.h          page roots (1.9.2): the file system's containment te
 src/A11yCore.h              the accessibility channel's rules (1.10.0): which reader messages pass, the per-view rate gate, which views deliver
 src/A11yScript.h            the page core's accessibility reader, window.magelight.a11y (names, roles, states, live regions, dialogs)
 src/MainFO4.cpp             the F4SE entry: plugin record, runtime preload, F4SE messages onto the main thread (invariant 1)
-src/Game.h, GameFO4.cpp     the game seam (docs/FO4_SEAM.md): every engine address, with its Address Library AE id and a prologue check
+src/Game.h, GameFO4.cpp     the game seam (docs/FO4_SEAM.md): every engine address as a RuntimeId (AE, NG, OG ids; a vtable one id), code addresses with a prologue check (OG's own where it differs)
+src/GameLog.h               MgLog, the alias of the extender's logger every host file logs through
+src/MagelightVRStub.cpp     the VR presenter's interface as no-ops, for the flat-only Fallout 4 build
+ports/commonlibf4/          the vcpkg overlay port of alandtse/CommonLibF4 (MIT, pinned) and its MG patches 0001-0003
 src/MagelightPapyrusFO4.cpp the Papyrus tier on Fallout 4, and host events to scripts through F4SE's external events (docs/PAPYRUS.md)
 src/MagelightSoundFO4.cpp   host-played UI sounds on Fallout 4
 papyrus/Magelight.psc       the script consumers compile against (staged as Scripts/Magelight.pex)
@@ -138,6 +141,10 @@ build.ps1                   build → C:\b\mgl (or MG_BUILD_DIR), stage → <tha
    On Fallout 4 the game task is F4SE's (`Game::AddTask`), but F4SE drains its queue on job threads too, in
    play as well as in a quick load (2026-12-06): a task that runs off the main thread is held and run in order by
    `Game::RunHeldTasks` at the start of the main thread's next FrameWork, never handed back to F4SE (invariant 1).
+   A task F4SE runs on the main thread runs the held ones first, so tasks keep their order; once FrameWork no
+   longer runs (render death, an inert runtime) `ComposeOnce` runs them at each main-thread Present. The startup
+   messages that install the Present hook (kInputLoaded, kGameDataReady) use `Game::AddStartupTask`, which runs
+   such a task where F4SE drains it: a held one would wait for a hook it installs.
    So a game task on Fallout 4 runs on the main thread, often inside Present. The menu open/close events
    (`GameHost::OnMenuOpenClose`) can come on the UI's job threads, where the game processes its UI messages
    (docs/FO4_RESEARCH.md 0.4), not the main thread: nothing they call may assume it.

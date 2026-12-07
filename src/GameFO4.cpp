@@ -1,12 +1,12 @@
-// The game seam over CommonLibF4 (src/Game.h, docs/FO4_SEAM.md): Fallout 4 AE 1.11.x (PortingPlan.md D1).
+// The game seam over CommonLibF4 (src/Game.h, docs/FO4_SEAM.md): Fallout 4 Anniversary 1.11.240, Next-Gen 1.10.984
+// and Old-Gen 1.10.163, flat (PortingPlan.md D1; VR is D3). Every area of the seam is real but the gamepad (Phase 5:
+// ReadGamepad gives no pad, HasGamepadLayer is false) and the cursor pin; the stubs left are the per-game no-ops.
 //
-// Real so far: the task queue and the runtime facts (Phase 1); the renderer's swapchain and device, the menu stack and
-// the menu open/close events (Phase 2). Everything else answers "not available" and says once in the log which phase brings it.
-//
-// Rules for what comes (PortingPlan.md section 2.2): every engine address the host uses is listed in kIds below with
-// its AE id, its NG id where known and where it came from (the address library, our disassembly, an MIT source:
-// never a GPL fork), resolved through REL::IDDB::try_id2offset and checked at load, never through a CommonLibF4
-// inline function whose id is NG- or OG-only. A missing id or a failed check turns that feature off with a log line.
+// Rules: every engine address the host uses is a RuntimeId below, with its AE, NG and OG ids (a vtable has one id on
+// all three) and where it came from (the address library, our disassembly, the ng-ids / og-ids spikes, an MIT
+// source: never a GPL fork), resolved through REL::IDDB::try_id2offset for the running runtime. A code address's
+// first bytes are checked at its first use (OG's own prologue where it differs), never through a CommonLibF4 inline
+// function whose id is one runtime's only. A missing id or a failed check turns that feature off with a log line.
 // Never include RE/Fallout.h (see cmake/PCH.h).
 
 #include "Game.h"
@@ -34,34 +34,13 @@ namespace Magelight::Game
 {
     namespace
     {
-        // Each area that is not here yet logs once, the first time the host asks for it.
-        enum class Later : std::uint8_t { kRenderer, kFeedback, kMenus, kEngineEnd, kControls, kCursor, kInput, kCount };
-
-        void NotYet(Later area) noexcept
-        {
-            static std::atomic<bool> s_said[static_cast<int>(Later::kCount)]{};
-            if (s_said[static_cast<int>(area)].exchange(true)) return;
-            static constexpr const char* kWhat[] = {
-                "(unused: the framebuffer target came in Phase 8)",
-                "(unused: HUD messages came in Phase 7)",
-                "Magelight's own engine menus: Phase 3",
-                "(unused: the end-of-frame hook came in Phase 8)",
-                "(unused)",
-                "the game's cursor: Phase 3",
-                "input (the sinks, the keyboard mute, the pad): Phase 4 / 5",
-            };
-            try {
-                MgLog::info("Magelight: Fallout 4 seam: {} - not yet", kWhat[static_cast<int>(area)]);
-            } catch (...) {}
-        }
-
         // ── Engine addresses (AE 1.11.240, NG 1.10.984, OG 1.10.163; docs/FO4_RESEARCH.md names each source) ──
         // Singletons are data, so there is no prologue to check: the id must resolve, and every read through it is
         // SEH-guarded (a wrong layout reads as "not there", never as a fault in the host).
         // Every address but a vtable is a RuntimeId: AE's (the Anniversary address library's own ids where an address
         // moved, else NG's), NG's and OG's. The NG ids that differ from AE's were found in game by spikes/fo4/ng-ids
         // (Handoff.md, Phase 10b), the OG ones checked or found in game by spikes/fo4/og-ids (Phase 10c). The vtable ids
-        // are the same on all three. Five functions start differently on OG; ResolveCode takes OG's prologue for them.
+        // are the same on all three. Six functions start differently on OG; ResolveCode takes OG's prologue for them.
         struct RuntimeId
         {
             std::uint64_t ae;
@@ -887,7 +866,7 @@ namespace Magelight::Game
 
     namespace
     {
-        // ── Addresses (AE 1.11.240; each found or checked in 0.4 / 0.6, prologues and slots checked at first use) ──
+        // ── Addresses (AE / NG / OG; each found or checked in 0.4 / 0.6, prologues and slots checked at first use) ──
         constexpr RuntimeId kRegisterMenuId{ 2284766, 2284766, 1519575 };        // UI::RegisterMenu(UI*, const char*, create, staticUpdate)
         constexpr RuntimeId kAddMessageId{ 2284929, 2284929, 1182019 };          // UIMessageQueue::AddMessage(queue, const BSFixedString&, type)
         constexpr RuntimeId kUiMessageQueueId{ 4796377, 2689091, 82123 };    // UIMessageQueue*
@@ -924,8 +903,8 @@ namespace Magelight::Game
                                 kFlagCustomRendering = 1u << 15, kFlagAssignCursorToRenderer = 1u << 16,
                                 kFlagSkipFreezeCapture = 1u << 25;
         // Depths on Fallout 4's scale (0.4: HUD 5? Pip-Boy 8, Pause Menu 11, console 19, Cursor Menu 20). The focus
-        // menu at 18 (kDebug) as 0.4 ran it, the carrier just under it as 0.6 ran it. Game.h's kFocusMenuDepth is
-        // Skyrim's scale; the host reads it only through FindMenu, which is not real here yet.
+        // menu at 18 (kDebug) as 0.4 ran it, the carrier just under it as 0.6 ran it. The host compares FindMenu's
+        // depths with FocusMenuDepth().
         constexpr std::uint8_t kFo4FocusDepth = 18, kFo4OverlayDepth = 17;
         constexpr std::uint32_t kInputContextBasicMenuNav = 1;   // 0.4: Tab did nothing over it
 
@@ -1830,6 +1809,7 @@ namespace Magelight::Game
     bool MouseIsBackground() { return false; }
     PadState ReadGamepad() { return {}; }
     bool HasGamepadLayer() noexcept { return false; }   // Phase 5: needs a real XInput pad to port against
+    int FocusMenuDepth() noexcept { return kFo4FocusDepth; }
 
     bool InstallInput()
     {

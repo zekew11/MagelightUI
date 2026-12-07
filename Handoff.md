@@ -590,7 +590,7 @@ All seven vtable ids are the same on OG. Every other id differs:
 | AllocateNewLayer / EnableUserEvent | 2268244 / 2268263 | 537494 / 1432984 | AE prologues |
 | MenuCursor slot | 4803837 / 2696546 | 695696 | RTTI; position +0x24 / +0x28 |
 
-Five prologue checks differ (ShowHUDMessage, RegisterMenu, AddMessage, LoadMovie, BSFixedString ctor): the seam's
+Six prologue checks differ (ShowHUDMessage, RegisterMenu, AddMessage, LoadMovie, BSFixedString ctor and dtor): the seam's
 ResolveCode needs an OG prologue for each. F4SE 0.6.23 sends its messages on the same threads as 0.7.x (PostLoad on the
 main thread, GameDataReady and InputLoaded on one other, Pre/PostLoadGame on another). Magelight on OG still needs:
 `F4SEPlugin_Query` beside `F4SEPlugin_Version`; a third id per `RuntimeId` (OG by version, 1.10.163); the CommonLibF4
@@ -598,7 +598,7 @@ port's MemoryManager getter on OG (patch 0003 picks AE or NG only: RE::malloc wo
 then the Phase 9 kits on OG.
 
 **OG support, 1.10.0.3 (`05ac63b`) and 1.10.0.4 (`5b1819e`):** every non-vtable id a three-way `RuntimeId` (OG by
-version 1.10.163), OG prologues for the five, `F4SEPlugin_Query` in Magelight and the test plugins, CommonLibF4 built
+version 1.10.163), OG prologues for the six, `F4SEPlugin_Query` in Magelight and the test plugins, CommonLibF4 built
 with `ENABLE_FALLOUT_F4` (its RelocationIDs give OG ids on OG; port-version 2). First OG run (1.10.0.3): pages, UI mode,
 input, MgStackTest 16 of 16 and the hotkey gates worked, but the first script call faulted inside OG's VM: NG changed
 `DispatchMethodCall`'s parameters, and OG takes the game's own `msvc::function` for the arguments (CommonLibF4's
