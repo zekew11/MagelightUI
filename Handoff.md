@@ -565,6 +565,20 @@ main thread, GameDataReady and InputLoaded on one other, Pre/PostLoadGame on ano
 port's MemoryManager getter on OG (patch 0003 picks AE or NG only: RE::malloc would fail); the OG prologues above;
 then the Phase 9 kits on OG.
 
+**OG support, 1.10.0.3 (`05ac63b`) and 1.10.0.4 (`5b1819e`):** every non-vtable id a three-way `RuntimeId` (OG by
+version 1.10.163), OG prologues for the five, `F4SEPlugin_Query` in Magelight and the test plugins, CommonLibF4 built
+with `ENABLE_FALLOUT_F4` (its RelocationIDs give OG ids on OG; port-version 2). First OG run (1.10.0.3): pages, UI mode,
+input, MgStackTest 16 of 16 and the hotkey gates worked, but the first script call faulted inside OG's VM: NG changed
+`DispatchMethodCall`'s parameters, and OG takes the game's own `msvc::function` for the arguments (CommonLibF4's
+FunctionArgs.h / SendPapyrusEvent.h say so). The v4 sink's guard caught it outside F4SE's
+`GetExternalEventRegistrations`, so F4SE's registrations lock stayed held and the next load (F9) waited on it for good
+(the loading thread's stack in F4SE, a wait; no crash log). 1.10.0.4 calls `DispatchMethodCallOG` with a FunctionArgs
+on OG and gives each call its own SEH frame inside F4SE's callback (a fault ends script delivery for the session,
+logged after F4SE returns). Second OG run (1.10.0.4, 2026-12-06): no fault, no new warning; MgStackTest 16 of 16,
+MgPageRootTest 19 PASS 0 FAIL, the script demo's four events each dispatched to its script, two quick loads.
+Logs: scratchpad `og/Magelight-og1.log`, `og/Magelight-og2.log`. Not yet on 1.10.0.4: AE and NG (the library rebuild
+and the dispatch change reach them); on OG, MgLoadTest, the composites, a soak.
+
 ## Open items carried forward
 
 - **Phase 9's soak, part 1 (2026-12-06, 1.10.0.0, about an hour):** 16 quick / Main Menu loads, pages opened and
