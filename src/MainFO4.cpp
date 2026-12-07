@@ -191,7 +191,11 @@ static void OnF4SEMessage(F4SE::MessagingInterface::Message* msg)
         return;
     }
     MgLog::info("Magelight: F4SE message {} came on thread {}; handled on the main thread", type, from);
-    if (!Magelight::Game::AddTask([type, data, saveName] {
+    // The startup messages install the Present hook, and only a main-thread Present runs a held task: theirs run
+    // wherever F4SE drains them rather than wait for a frame that would never come.
+    const bool startup = type == F4SE::MessagingInterface::kInputLoaded || type == F4SE::MessagingInterface::kGameDataReady;
+    auto post = startup ? &Magelight::Game::AddStartupTask : &Magelight::Game::AddTask;
+    if (!post([type, data, saveName] {
             if (GetCurrentThreadId() != s_mainThread)
                 MgLog::error("Magelight: F4SE's task for message {} ran on thread {}, not the main thread", type,
                     GetCurrentThreadId());

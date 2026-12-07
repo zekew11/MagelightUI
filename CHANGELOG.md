@@ -124,6 +124,13 @@ porting plan is PortingPlan.md; what has been run in game is in docs/TROUBLESHOO
   changed its parameters); calling it the Next-Gen way faulted. Each call to a script now runs in a guard of its own
   inside F4SE's callback: a fault there ends script delivery for the session with a log line, where before the
   guard outside F4SE left F4SE's registrations lock held and the next load hung.
+- **Review fixes (1.10.0.5).** Game tasks keep their order: a task F4SE runs on the main thread first runs any
+  task held from another thread (before, a held UI-mode enter could run after the exit posted after it). Held tasks
+  also run once the overlay is dead, so its UI-mode exit is not lost. The startup messages that install the Present
+  hook run wherever F4SE drains them (logged), not held for a frame that would never come. The input hooks are
+  installed both or neither, each original stored before its slot goes live, and a slot already holding one of
+  ours is refused (a half-done install could recurse on the first input). `QueryCapability("gamepad")` is 0 on
+  Fallout 4 until the gamepad layer is ported.
 - **No stall reports at quick loads (1.10.0.1).** F4SE sends the load's start off the main thread, and the host acts
   on it only after the load, so the stall watchdog took the gap as a stall; it now skips a gap a load began in.
 

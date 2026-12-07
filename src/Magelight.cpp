@@ -11215,6 +11215,8 @@ float4 ps_straight(VSOut i) : SV_Target {
         t_hdrUiW = hdrW;
         t_hdrUiH = hdrH;
         if (s_runtimeReady.load() && !s_renderDead.load()) GuardedFrameWork(sc);
+        else if (GetCurrentThreadId() == s_mainThreadId)
+            Game::RunHeldTasks();   // FrameWork, which runs them, never runs now: the dead overlay's UI-mode exit is one
         t_hdrUiRtv = nullptr;
     }
 
@@ -11886,7 +11888,7 @@ float4 ps_straight(VSOut i) : SV_Target {
         p.sequence = ++s_gamepadSequence;
         p.active = active;
         p.reset = out.reset || !active;
-        p.enabled = v->gamepad.enabled && s_gamepadTuning.enabled;
+        p.enabled = v->gamepad.enabled && s_gamepadTuning.enabled && Game::HasGamepadLayer();
         p.connected = s_gamepadConnected.load();
         p.style = v->gamepad.style;
         p.mode = active ? out.mode : v->gamepadMode;
@@ -11912,6 +11914,8 @@ float4 ps_straight(VSOut i) : SV_Target {
     static bool BeginGamepadBatch(bool empty)
     {
         EnsureHostSettings();   // the sink runs from kInputLoaded, before Magelight's kDataLoaded reads them
+        // Not HasGamepadLayer: on Fallout 4 the pad stage that runs on this also takes out the keys of the closing
+        // press after the mute (Game's SwallowAfterUnmute); the router sees no pad there, as ReadGamepad gives none.
         if (Game::IsVR() || !s_gamepadTuning.enabled) return false;
         Gamepad::BatchIn in;
         in.now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -13228,7 +13232,7 @@ float4 ps_straight(VSOut i) : SV_Target {
     bool GamepadAvailable()
     {
         EnsureHostSettings();
-        return !Game::IsVR() && s_gamepadTuning.enabled;
+        return Game::HasGamepadLayer() && !Game::IsVR() && s_gamepadTuning.enabled;
     }
 
     bool GamepadConnected()

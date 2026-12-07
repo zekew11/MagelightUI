@@ -26,9 +26,14 @@ namespace Magelight::Game
     /// (fn is dropped). May throw what the extender's queue throws (an allocation): GameTask::Post catches it.
     bool AddTask(std::function<void()> fn);
 
+    /// AddTask for the startup messages that install the Present hook: a task the extender runs off the main thread
+    /// runs there (logged) instead of being held, since nothing runs a held task before that hook exists.
+    bool AddStartupTask(std::function<void()> fn);
+
     /// Runs, in order, the tasks the extender handed to a thread other than the main thread (Fallout 4: F4SE drains
-    /// its queue on another thread during a quick load), which AddTask held for the main thread. The host calls it at
-    /// the start of each main-thread frame. Skyrim: nothing to run.
+    /// its queue on another thread, in play and in a quick load), which AddTask held for the main thread. The host calls
+    /// it at the start of each main-thread frame (at each main-thread Present once the overlay is dead), and AddTask's
+    /// own main-thread run calls it first, so tasks keep their order. Skyrim: nothing to run.
     void RunHeldTasks();
 
     // ── Runtime facts (area 3) ──────────────────────────────────────────────
@@ -242,6 +247,9 @@ namespace Magelight::Game
         std::int16_t  lx = 0, ly = 0, rx = 0, ry = 0;
     };
     PadState ReadGamepad();
+
+    /// The gamepad layer is ported to this game (false on Fallout 4 until Phase 5: QueryCapability("gamepad") is 0).
+    bool HasGamepadLayer() noexcept;
 
     /// One engine input event, engine-free. Buttons carry the engine's edge flags: down (pressed this event),
     /// up (released this event), pressed (held now).

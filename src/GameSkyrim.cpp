@@ -23,6 +23,8 @@ namespace Magelight::Game
         return true;
     }
 
+    bool AddStartupTask(std::function<void()> fn) { return AddTask(std::move(fn)); }
+
     bool IsVR() noexcept { return REL::Module::IsVR(); }
 
     const wchar_t* ExtenderFolder() noexcept { return L"SKSE"; }
@@ -719,6 +721,8 @@ namespace Magelight::Game
         auto* devices = RE::BSInputDeviceManager::GetSingleton();
         return devices && devices->IsMouseBackground();
     }
+
+    bool HasGamepadLayer() noexcept { return true; }
 
     PadState ReadGamepad()
     {

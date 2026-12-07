@@ -514,26 +514,42 @@ namespace Magelight::Game
     // MainFO4.cpp, at plugin load (F4SE's load thread is the main thread, 0.2).
     void SetTaskMainThread(DWORD id) noexcept { s_taskMainThread.store(id); }
 
-    bool AddTask(std::function<void()> fn)
+    namespace
     {
-        const auto* ti = F4SE::GetTaskInterface();
-        if (!ti) return false;
-        ti->AddTask([fn = std::move(fn)]() mutable {
-            const DWORD main = s_taskMainThread.load();
-            if (!main || GetCurrentThreadId() == main) {
-                fn();
-                return;
-            }
-            static std::atomic<int> s_left{ 8 };
-            if (s_left.fetch_sub(1) > 0)
-                MgLog::info("Magelight: F4SE ran a task on thread {}; held for the main thread's next frame",
-                    GetCurrentThreadId());
-            std::lock_guard<std::mutex> lk(s_heldTasksLock);
-            s_heldTasks.push_back(std::move(fn));
-            s_anyHeldTask.store(true);
-        });
-        return true;
+        // hold false: a task F4SE drains off the main thread runs there (AddStartupTask).
+        bool PostTask(std::function<void()> fn, bool hold)
+        {
+            const auto* ti = F4SE::GetTaskInterface();
+            if (!ti) return false;
+            ti->AddTask([fn = std::move(fn), hold]() mutable {
+                const DWORD main = s_taskMainThread.load();
+                if (!main || GetCurrentThreadId() == main) {
+                    // In order: a task held earlier runs before this one (a UI-mode enter and exit posted back to
+                    // back would otherwise run exit first when only the enter was held).
+                    if (main && s_anyHeldTask.load()) RunHeldTasks();
+                    fn();
+                    return;
+                }
+                if (!hold) {
+                    MgLog::warn("Magelight: F4SE ran a startup task on thread {}, not the main thread; run there "
+                                "(nothing runs a held task before the Present hook exists)", GetCurrentThreadId());
+                    fn();
+                    return;
+                }
+                static std::atomic<int> s_left{ 8 };
+                if (s_left.fetch_sub(1) > 0)
+                    MgLog::info("Magelight: F4SE ran a task on thread {}; held for the main thread's next frame",
+                        GetCurrentThreadId());
+                std::lock_guard<std::mutex> lk(s_heldTasksLock);
+                s_heldTasks.push_back(std::move(fn));
+                s_anyHeldTask.store(true);
+            });
+            return true;
+        }
     }
+
+    bool AddTask(std::function<void()> fn) { return PostTask(std::move(fn), true); }
+    bool AddStartupTask(std::function<void()> fn) { return PostTask(std::move(fn), false); }
 
     void RunHeldTasks()
     {
@@ -1813,6 +1829,7 @@ namespace Magelight::Game
     int CursorShowCount() { return INT_MIN; }
     bool MouseIsBackground() { return false; }
     PadState ReadGamepad() { return {}; }
+    bool HasGamepadLayer() noexcept { return false; }   // Phase 5: needs a real XInput pad to port against
 
     bool InstallInput()
     {
@@ -1821,10 +1838,34 @@ namespace Magelight::Game
         const std::uintptr_t menuControls = Resolve("MenuControls vtable", kVtMenuControlsId);
         const std::uintptr_t playerControls = Resolve("PlayerControls vtable", kVtPlayerControlsId);
         if (!menuControls || !playerControls) return false;
-        s_origMenuControls = reinterpret_cast<Perform_t>(PatchSlotRaw(menuControls, 0, reinterpret_cast<void*>(&Hook_MenuControlsPerform)));
-        s_origPlayerControls = reinterpret_cast<Perform_t>(PatchSlotRaw(playerControls, 0, reinterpret_cast<void*>(&Hook_PlayerControlsPerform)));
-        if (!s_origMenuControls || !s_origPlayerControls) {
-            MgLog::error("Magelight: Fallout 4 seam: the input receivers could not be hooked - no input stages");
+        // Both or neither: a slot left hooked by a half-done install would, at the next try, hand back our own hook
+        // as the original and recurse on the first input batch. Each original is stored before its slot goes live
+        // (the input job may already run), and a slot that already holds a hook of ours is refused.
+        // (Another mod's hook in a slot is fine: we chain to it.)
+        void* const menuHook = reinterpret_cast<void*>(&Hook_MenuControlsPerform);
+        void* const playerHook = reinterpret_cast<void*>(&Hook_PlayerControlsPerform);
+        std::uintptr_t menuRead = 0, playerRead = 0;
+        if (!ReadPtr(menuControls, menuRead) || !ReadPtr(playerControls, playerRead)) return false;
+        void* const menuOrig = reinterpret_cast<void*>(menuRead);
+        void* const playerOrig = reinterpret_cast<void*>(playerRead);
+        if (!menuOrig || !playerOrig || menuOrig == menuHook || menuOrig == playerHook || playerOrig == menuHook ||
+            playerOrig == playerHook) {
+            MgLog::error("Magelight: Fallout 4 seam: the input receivers' slot 0 is empty or already ours ({:p}, {:p}) "
+                         "- no input stages", menuOrig, playerOrig);
+            return false;
+        }
+        s_origMenuControls = reinterpret_cast<Perform_t>(menuOrig);
+        s_origPlayerControls = reinterpret_cast<Perform_t>(playerOrig);
+        // A slot that changed between the read and the write gets back what it held (nullptr: not written).
+        if (void* const prev = PatchSlotRaw(menuControls, 0, menuHook); prev != menuOrig) {
+            if (prev) PatchSlotRaw(menuControls, 0, prev);
+            MgLog::error("Magelight: Fallout 4 seam: MenuControls could not be hooked - no input stages");
+            return false;
+        }
+        if (void* const prev = PatchSlotRaw(playerControls, 0, playerHook); prev != playerOrig) {
+            if (prev) PatchSlotRaw(playerControls, 0, prev);
+            PatchSlotRaw(menuControls, 0, menuOrig);   // no half-installed stages
+            MgLog::error("Magelight: Fallout 4 seam: PlayerControls could not be hooked - no input stages");
             return false;
         }
         s_installed = true;
