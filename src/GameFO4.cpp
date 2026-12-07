@@ -871,6 +871,13 @@ namespace Magelight::Game
             return;
         }
         s_done.store(true);
+        // The game heap is needed only when the sink list must grow, which depends on how many sinks registered first
+        // (Old-Gen, 2026-12-07: once in two launches): resolved here every launch, so its check (or the hook it runs
+        // through, Buffout 4's MemoryManager patch) is in the log before it is needed.
+        if (Heap().get)
+            MgLog::info("Magelight: the game heap (MemoryManager Allocate / Deallocate) resolved");
+        else
+            MgLog::error("Magelight: the game heap did not resolve - menu events go off if the sink list must grow");
         const std::uintptr_t source = ui + kUiMenuOpenCloseSource;
         LogMenuSinkClasses(source);
         static MenuEventSink* const s_sink = new MenuEventSink();   // never freed (see MenuEventSink)

@@ -127,7 +127,8 @@ porting plan is PortingPlan.md; what has been run in game is in docs/TROUBLESHOO
 - **Menu events with Buffout 4's memory patch (1.10.0.6).** Buffout 4's `MemoryManager` patch puts a jump over the
   game's Allocate and Deallocate; the seam took that for a wrong address, so when the menu sink list had to grow
   (Old-Gen, 2026-12-07) menu events were off for the session. A function hooked at its start is now called through
-  the hook, as the game calls it, with a log line naming the module.
+  the hook, as the game calls it, with a log line naming the module. From 1.10.0.7 the game heap is resolved at
+  every launch, so its result is in the log whether or not the list has to grow.
 - **Review fixes (1.10.0.5).** Game tasks keep their order: a task F4SE runs on the main thread first runs any
   task held from another thread (before, a held UI-mode enter could run after the exit posted after it). Held tasks
   also run once the overlay is dead, so its UI-mode exit is not lost. The startup messages that install the Present

@@ -10,7 +10,7 @@ endif()
 
 project(
     Magelight
-    VERSION 1.10.0.6
+    VERSION 1.10.0.7
     LANGUAGES CXX
 )
 
