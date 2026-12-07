@@ -1,4 +1,4 @@
-# Handoff: Fallout 4 port, updated 2026-12-06 (end of day)
+# Handoff: Fallout 4 port, updated 2026-12-07
 
 Read this first, then `PortingPlan.md` (the plan and decisions D1–D7) and `docs/FO4_RESEARCH.md` (what each
 spike found). The project rules are in `CLAUDE.md`.
@@ -20,17 +20,43 @@ spike found). The project rules are in `CLAUDE.md`.
 | 9 hardening and tests | done 2026-12-06; a one-hour soak run on AE (the longer one, with a New Game and hibernation, is still open) |
 | 10b Next-Gen 1.10.984 | done 2026-12-06 (1.10.0.2; re-checked on 1.10.0.4) |
 | 10c Old-Gen 1.10.163 | done 2026-12-06 (1.10.0.3, 1.10.0.4) |
-| **10 docs, header and release** | **in progress**: docs (three runtimes), notices, version, packaging (`Magelight-FO4-<ver>.zip`) done; `/code-review` deferred to a fresh session; release waits on D5 and on a decision about Phase 5 |
+| **10 docs, header and release** | **in progress**: docs (three runtimes), notices, version, packaging (`Magelight-FO4-<ver>.zip`) done; `/code-review` done 2026-12-07 and its findings fixed (1.10.0.5-1.10.0.8); release waits on D5 and on a decision about Phase 5 |
 
 ## Next session
 
-The build is **1.10.0.4**, one DLL for AE 1.11.240, NG 1.10.984 and OG 1.10.163, deployed to all three MO2
-instances (see "Deployed right now"). Every kit passed on all three today. In order:
+The build is **1.10.0.8** (local commits on `fo4-port`, last `7bb95c4`; nothing pushed), one DLL for AE 1.11.240,
+NG 1.10.984 and OG 1.10.163, deployed to all three MO2 instances with the new script demo scripts (see "Deployed
+right now"). Keys there: F7 MgStackTest, F8 the ReactConfig panel, F10 MgLoadTest, Page Up the host's toggle.
 
-1. **`/code-review` over the branch** in a fresh session (the user deferred it twice for budget). New since any
-   review: Phase 10b / 10c (the seam's `RuntimeId`s, `F4SEPlugin_Query`, CommonLibF4 built with
-   `ENABLE_FALLOUT_F4`, the OG Papyrus dispatch and its SEH frame inside F4SE's callback, `NoteLoadBegun`), commits
-   `c5db3c2` .. `7f3b3b5`. A smaller pass over those alone does not replace the whole-branch review.
+**Done 2026-12-07: the whole-branch `/code-review`** (eight lenses; check_stage passed; the ABI untouched, export
+tables v1 13, v2 19, v3 20, v4 77 in member order). Fixed, by version:
+- 1.10.0.5 (`ae2aaf8`, run on all three): held game tasks keep their order (a task F4SE runs on the main thread runs
+  the held ones first); held tasks also run at Present once FrameWork does not (render death); the startup messages
+  use `Game::AddStartupTask` (never held for a hook they install); `InstallInput` both-or-neither; `QueryCapability
+  ("gamepad")` 0 on Fallout 4 (`Game::HasGamepadLayer`).
+- 1.10.0.5 (`715d1c8`): `Game::FocusMenuDepth` (18 on Fallout 4); the window-path toggle key only while the keyboard
+  is muted; a C++ exception in a Papyrus call passes the fault guard; docs/FO4_SEAM.md is the seam's reference with
+  the AE/NG/OG id table; the API header's Fallout 4 note.
+- 1.10.0.6-1.10.0.7 (`91f42c6`, `d2a0681`): **found on OG in game**: Buffout 4's `MemoryManager` patch puts a jump
+  over Allocate / Deallocate, the prologue check refused them and menu events went off when the sink list had to
+  grow. `ResolveCode` now calls through such a hook (logged with the module); the heap is resolved at every launch
+  (OG log: both "hooked at its start ... Buffout4.dll", "the game heap ... resolved"). Not yet seen: an allocation
+  through it in game (the list has not had to grow since), and whether AE's MiniBuff / NG's Buffout patch it too.
+- 1.10.0.8 (`788a55a`, deployed, **not yet run**): with `"gamepad": false` the closing key's swallow after the mute
+  still runs (it opened the Pause Menu); `ResolveDetourTarget` keeps Renderer::Present on the strict check (engine
+  mode refused over another mod's detour); `HookSlot` for the cursor and keyboard hooks; the UI pass falls back to
+  Present after 30 scene-target passes; the demo quest filters its JSResult; the SKSE-only examples not staged;
+  build.ps1's Steam path; DirectXTK / rapidcsv dropped.
+
+Decided by the user: a fault inside the Papyrus VM is caught (delivery ends for the session), never a crash.
+Advised against and left: atomics on the engine's pause / freeze counts (the engine's own updates are not atomic),
+a shared Papyrus policy header (MagelightPapyrus.cpp is not built here), sharing the log sink with main.cpp.
+
+In order:
+
+1. **A short run of 1.10.0.8** on any runtime: F7 then Escape (no Pause Menu), again with `"gamepad": false` in that
+   instance's Magelight.json (put back after), a quick save / load, `cgf "MagelightScriptDemo.Ask"`; read the log
+   for the heap lines, the menu sink, no "does not start as expected".
 2. **D5, and Phase 5's place in the release** (the user asks Severause): whether the Ultralight permission covers a
    Fallout 4 build on all three runtimes, who publishes, a copy of the permission; and whether a first release may
    ship keyboard and mouse only (Phase 5, the gamepad, needs a real XInput pad the user does not have).
@@ -38,8 +64,12 @@ instances (see "Deployed right now"). Every kit passed on all three today. In or
    view that hibernates: no deployed mod sets one).
 4. **Compatibility runs** the user can do: ENB, ReShade, an upscaler / frame generation, the Steam overlay or RTSS
    (docs/TROUBLESHOOTING.md lists each as untested, with the log line that names it).
-5. After 1 and 2: bump the version, finish the CHANGELOG, `npm ci && npm run build`, `build.ps1 -Clean -Examples`,
+5. After 2: bump the version, finish the CHANGELOG, `npm ci && npm run build`, `build.ps1 -Clean -Examples`,
    `tools\package.ps1 -Version <ver>`, the Nexus page titled Magelight-FO4, then push and open the PR (RELEASING.md).
+
+Build notes: `build.ps1 -Examples` stages the Badge example (F7, removed from the instances at the user's request):
+deploy only a stage built without `-Examples`, and copy example files by hand. An `-Examples` build rewrites
+`package-lock.json` (npm's `peer` flags): revert it.
 
 ### Phase 9 (done 2026-12-06, the soak deferred)
 
