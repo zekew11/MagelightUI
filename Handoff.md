@@ -577,7 +577,13 @@ on OG and gives each call its own SEH frame inside F4SE's callback (a fault ends
 logged after F4SE returns). Second OG run (1.10.0.4, 2026-12-06): no fault, no new warning; MgStackTest 16 of 16,
 MgPageRootTest 19 PASS 0 FAIL, the script demo's four events each dispatched to its script, two quick loads.
 Logs: scratchpad `og/Magelight-og1.log`, `og/Magelight-og2.log`. Not yet on 1.10.0.4: AE and NG (the library rebuild
-and the dispatch change reach them); on OG, MgLoadTest, the composites, a soak.
+and the dispatch change reach them); on OG, a soak.
+OG runs A-C (1.10.0.4, 2026-12-06): `"composite": "ui"` drew in the UI pass under the Pip-Boy and Pause Menu;
+MgLoadTest kept the game thread at 0.05-0.16 ms a frame for script 2-20 ms and layout (the page at 49 frames/s at
+20 ms), Hang froze only the pages (the watchdog's 5 s report). `"engine"` hooked Renderer::Present at OG +0x1d0b670 and
+drew from it all session (0.03 ms a frame). `"auto"` drew at Present; alt-tab kept the badge; `Throw`: the EvalAsync
+throw came back as `Magelight_JSError`, the uncaught timer error was logged, the page answered after. No new warning.
+Logs: scratchpad `og/Magelight-og-runA.log`, `-runB.log`, `-runC.log`.
 
 ## Open items carried forward
 
