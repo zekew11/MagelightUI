@@ -18,15 +18,35 @@ its engine calls went through the seam (`tools/engine_uses.py` reports 0 on ever
   `MagelightPapyrusFO4.cpp`, the open event an external event. The overlay hide at the main-menu refusal is
   `Game::QueueMenu(kOverlayMenuName, false)`.
 - Read folders refuse `F4SE` and `F4SE\Plugins` too (`ReadFolderCore.h`, with a readfolder-test case).
-- `Api4::EngineBlocksHotkey(view, holdsUIMode)` keeps the seam version with upstream's new parameter.
+- The hotkey gate is upstream's `Api4::HotkeyOpenBlocked`; only its body (the seam calls, `Game::InputMenuOpen`)
+  differs from upstream.
 - Upstream 1.11.1: main-menu pages follow the in-game composite target (the carrier and UI pass where in-game pages
   use them, else Present): not yet run on
   Fallout 4.
 - Skyrim-only files (`MagelightPapyrus.cpp`, `GameSkyrim.cpp`) took upstream's changes where they apply, unbuilt.
 
-Next: the desktop tools (all three modes), `/code-review`, deploy, and a play run on AE, NG and OG (the mod list
-on Page Up, a main-menu page with the UI pass, the cursor's speed after the Pip-Boy, F7 MgStackTest, a quick load,
-Escape without the Pause Menu). Then fast-forward `fo4-port` to the merge.
+Done: the desktop tools (29 tools in all three modes, all pass; `input-test` failed once on a key the real keyboard
+held and passed on rerun), `/code-review` (six lenses, no high or critical findings; the medium and most low ones fixed:
+upstream's cursor-scale learning kept off on Fallout 4, the duplicate hotkey gate folded into upstream's, docs that
+read as true for Fallout 4 but were not), the merge commit (`7b4c608`, local), and a deploy to all three MO2 instances.
+
+**Every Magelight key is unbound in the deployed settings** (the user asked, 2026-12-17): each instance's
+`Magelight-FO4\F4SE\Plugins\Magelight\Magelight.json` has `"toggleKey": 0` and `"hotkeys"` setting
+`MgStackTest/test`, `MgLoadTest/load` and `Magelight.ReactConfig/config` to 0. A deploy keeps that file, so the keys
+stay off until it is edited; no page opens by key and the mod list cannot open.
+
+AE play run (2026-12-17, the log of 19:30-19:36): clean. Main thread kept (engine 0, window 16280); the three keys
+logged as disabled; FO4Net's `ask` page entered and left UI mode through the API (cursor scale 2.00, Escape closed it,
+controls back); the game's menus (dialogue, barter, Pause, Pip-Boy, workshop, sit and sleep) opened and closed
+cleanly; one loading-screen stretch of foreign-thread frames skipped as expected. Two handled first-chance access
+violations in `FO4NetS18.dll` (+0x3CD9C/F) at startup are FO4Net's own.
+
+Next:
+1. Read a play run's log on NG and on OG (the log file is shared, so one run per check).
+2. Once the keys are back (or with a page opened through FO4Net), check the mod list on Page Up, a main-menu
+   page (the composite target), F7 MgStackTest, a quick load, and Escape without the Pause Menu.
+3. Then fast-forward `fo4-port` to `fo4-merge-1.12.5` (local only; nothing is pushed).
+4. Deferred by the user: FO4Net's keep-controls UI mode request (`C:\b\magelight-report-ui-mode-keeps-controls.md`).
 
 ## Earlier: state as of 2026-12-07
 
