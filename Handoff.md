@@ -1,4 +1,34 @@
-# Handoff: Fallout 4 port, updated 2026-12-07
+# Handoff: Fallout 4 port, updated 2026-12-17
+
+## Now: upstream 1.12.5 merged (branch `fo4-merge-1.12.5`, 2026-12-17)
+
+`git merge upstream/main` (59 commits from `7f18fb6c`, Severause's 1.12.5) on a local branch off `fo4-port`;
+nothing pushed. The build is **1.12.5.0**. Eleven files conflicted; in shared code upstream's logic was kept and
+its engine calls went through the seam (`tools/engine_uses.py` reports 0 on every shared host file):
+- New seam entries: `Game::EngineMainThreadId` (Skyrim: `Main::threadID`; Fallout 4: 0, so `ResolveMainThread`
+  keeps the load thread and logs the window's thread), `Game::CursorFollowsMouseUnderPage` (false on Fallout 4:
+  every MenuCursor move is a jump, so the cursor scale is never learned),
+  `GameHost::OnUnmutedPoll` (the window's key messages given back, `Input::KeyMessages`; both games' poll hooks
+  call it). The muted poll's callbacks carry upstream's repeat and lost-events changes, but only Skyrim's hook calls
+  them: Fallout 4's mute skips the poll outright, so its lost-key fallback and the once-a-second key-message re-ask do
+  not run (only the re-ask at UI-mode entry). Fallout 4 has shown no exclusive keyboard (typing reaches the window).
+- The cursor scale learns nothing on Fallout 4 (2, or `cursorScale`): its menus re-place the cursor as each opens.
+- The mod list: the toggle key opens it on Fallout 4 behind the existing hotkey gate; no pad chord
+  (`ListChordUsable` asks `Game::HasGamepadLayer`); `SetLauncherEntry` / `ClearLauncherEntry` bound in
+  `MagelightPapyrusFO4.cpp`, the open event an external event. The overlay hide at the main-menu refusal is
+  `Game::QueueMenu(kOverlayMenuName, false)`.
+- Read folders refuse `F4SE` and `F4SE\Plugins` too (`ReadFolderCore.h`, with a readfolder-test case).
+- `Api4::EngineBlocksHotkey(view, holdsUIMode)` keeps the seam version with upstream's new parameter.
+- Upstream 1.11.1: main-menu pages follow the in-game composite target (the carrier and UI pass where in-game pages
+  use them, else Present): not yet run on
+  Fallout 4.
+- Skyrim-only files (`MagelightPapyrus.cpp`, `GameSkyrim.cpp`) took upstream's changes where they apply, unbuilt.
+
+Next: the desktop tools (all three modes), `/code-review`, deploy, and a play run on AE, NG and OG (the mod list
+on Page Up, a main-menu page with the UI pass, the cursor's speed after the Pip-Boy, F7 MgStackTest, a quick load,
+Escape without the Pause Menu). Then fast-forward `fo4-port` to the merge.
+
+## Earlier: state as of 2026-12-07
 
 Read this first, then `PortingPlan.md` (the plan and decisions D1–D7) and `docs/FO4_RESEARCH.md` (what each
 spike found). The project rules are in `CLAUDE.md`.

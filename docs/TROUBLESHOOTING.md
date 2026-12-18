@@ -6,7 +6,7 @@ Everything below starts in **`Magelight.log`**, in `Documents\My Games\<game>\SK
 `OneDrive\Documents\My Games\...`. The host logs one line per view it creates, per manifest it
 reads, per page that fails to load, and per hotkey press. Read it before anything else, and copy
 it before you start the game again: each launch overwrites it. Line one names the running
-version (`Magelight v1.9.2 loading`); the lines after it name the game (SE, AE or VR, its version and
+version (`Magelight v1.12.5 loading`). The lines after it name the game (SE, AE or VR, its version and
 SKSE's), Windows (or the Wine under Proton), the CPU and RAM, and, once the game's data has loaded,
 every graphics adapter with its driver version, the one the game renders on marked. Paths in the
 log show your user folder as `%USERPROFILE%`. Each line starts with the date and time, a level
@@ -247,8 +247,10 @@ reaches a field as `input` events, as on a phone, and only those keys are key ev
   position" or "None". It cannot follow a page's caret.
 
 What that costs:
-- **Keys come through the key fallback:** each key arrives a few frames late, held keys do not repeat, left Alt and
-  Windows-key combinations are not passed on, and nothing arrives at all with `"keyFallback": false`.
+- **Keys come through the key fallback:** each key arrives a few frames late, left Alt and Windows-key combinations
+  are not passed on, and nothing arrives at all with `"keyFallback": false`. From 1.10.1 a held key repeats, except in
+  a text field while SimpleIME types there (Japanese, Chinese or Korean, or once it has typed in the field): its own
+  text repeats, Backspace, Enter, the arrows and the other keys do not.
 - **Keys during a composition:** while SimpleIME is composing, Backspace, Enter, the arrows and Escape reach the page
   too, and Escape closes it.
 - **Other mods' hotkeys:** with SimpleIME loaded, a mod that reads the keyboard itself and stands down only for the
@@ -286,11 +288,52 @@ console output in a loop, costs frame time; strip console logging from release b
 By default since 1.7.0 (flat only; `"pageThread": false` turns it off) a page's script, layout, loading, prepaints
 and painting run on Magelight's own page thread instead, beside the game: the game thread only runs the GPU work the page recorded and
 draws it, and a page shows each frame one game frame later (the cursor does not lag). The log's cost line every 2 s
-then comes in two: `present cost over N frames - prelude ..., execute ..., composite ..., total avg ...` is all the
-game thread spends on pages, and `page thread over N frames - page work ..., ul.update ..., ul.render ..., total avg
-..., R frames/s` is the pages' own time, off the game's frame (a script's `requestAnimationFrame` work counts in
-`ul.render`). A page slower than the game shows as fewer page frames, never as a slower game. `tools/load-test`
-measures a page both ways.
+then comes in two. `present cost` covers the game thread's work in Magelight's timed Present section.
+`page thread` covers the page work, Update and Render, including animation callbacks inside Render.
+A busy page thread can reuse the previous page packet for several Presents. See `tools/load-test`.
+From 1.12.2, if a page frame exceeds 16.67 ms, the `slowest page frame` line breaks down the
+single longest frame in the interval. It also shows the hidden view prepainted that frame
+(0 for none) and whether a full recorder delayed rendering. A prepaint ID alone cannot
+tell you which page took the time.
+
+From 1.12.3, `slowest page work` reports the largest pre-update cost of at least 8 ms
+in the same interval. It can describe a different frame. Setup includes memory guards,
+hibernation and rebuilds. Loads cover page creation and load requests. Lifecycle includes
+resizes, listener setup and visibility changes. Input includes editing and tooltips. Bridge
+includes queued calls, script evaluation and file replies. Images covers texture registration
+and updates. The timings include time waiting for locks and callbacks.
+
+From 1.12.4, `slowest input` describes one page frame per two-second interval when input
+takes at least 4 ms. Each pair gives total milliseconds and the number of messages in
+that frame. Queue time includes setup, routing, focus changes and synchronous page handlers.
+Hit tests are already included in pointer timings. The merged count covers adjacent moves
+from the same pointer replaced before this drain. Key values and entered text are omitted.
+Editing and IME updates follow the queue, then tooltips. This frame can differ from the
+one with the most total page work.
+
+From 1.12.5, `slow button down` and `slow button up` identify individual deliveries
+that took at least 4 ms anywhere in the interval. Match `view` to its registration
+line. A captured pointer follows the held view even if focus or hover changed.
+`FireMouseEvent` includes synchronous browser work and any page handlers it runs.
+`outside` covers the rest of that message, including routing and any focus or menu
+guard work. Neither value measures work deferred to later frames. The first eight
+slow events are shown in order, followed by the count and slowest of any additional
+events. These timings overlap the input totals. No coordinates or page data are logged.
+
+The 1.12.4 GPU driver reports `async replay peaks` when a drain takes at least
+1.5 ms, a timed Present takes at least 4 ms or at least four frames are waiting before
+replay. The longest drain, greatest queue depth and slowest operation are independent
+peaks in the interval. An individual draw list counts as one operation. Its command
+count and the number of bytes in an upload describe the slowest operation only.
+The replay budget is checked between operations. A single expensive operation can
+exceed it. These CPU timings exclude GPU completion.
+
+With `devMode` on, both lines also appear below their thresholds. From 1.12.1 the host
+also reports CPU p95/p99 timings by stage in this mode, covering the most recent 512 samples
+per reporting interval. The deferred UI pass has a separate draw timer. Packet age runs from the end of
+recording to the end of the timed Present section for drawn packets, including reused ones. The async queue
+snapshot in `present cost` follows replay. Older drivers with the original profiling
+export provide only the peak time and upload bytes from the second interval onward.
 
 Since 1.5.0 (Ultralight 2.0, Free edition) a page animates and repaints at most 60 times a second, whatever the
 game's frame rate: its `requestAnimationFrame` callbacks, CSS animations and transitions, smooth scrolling and the
@@ -310,11 +353,14 @@ panel that fits its layout to the window after a debounce timer opens at its old
 resolution change (or a `SetViewBounds` / `SetViewScale` while it was closed) and jumps when the timer
 fires; do that work in the handler.
 
-Loading a page costs frame time too (its parse and first script run). Since 0.31.0 the pages of
-views that have not been opened start loading one per frame after a save loads, instead of all in
-the first frames, which is meant to spread that cost (not yet measured in game); a page you open
-loads at once, and a batch lasts at most about a second. `Magelight.log` sums each batch:
-`staggered load - N views over F frames in T ms (...; worst Update X ms)`. A single page whose own
+Parsing a page and running its first scripts costs frame time. Hidden views start loading at most
+one per frame after a save loads. From 1.12.2, after one second up to two can start per frame.
+From 1.12.3, each hidden start also needs one of three slots. DOM ready, failure, or removing
+the page frees the slot. After two seconds the slot expires and the page may continue loading.
+Large batches can take longer than a second. A page you open skips the queue. The
+`staggered load` line gives the time to start the batch, peak hidden starts per frame, peak
+occupied slots, frames waiting for slots and expired slots observed during the batch.
+Use the last `DOM ready` timestamp to check when the pages finished initializing. A single page whose own
 parse is long still costs one long frame. If a mod's page is not ready right after a load because
 of this (a mod that waits for its page before it opens it), set `"loadStagger": false` in
 `Magelight.json` (and tell the mod's author: a page that is shown loads at once).
@@ -413,6 +459,19 @@ failed image shows Magelight's cursor instead. In VR the laser keeps its dot; wi
 `vr.cursorDot` `false` it shows the mod's image. If another cursor or a menu draws over
 Magelight's, see "Something draws over the page or its cursor".
 
+## The cursor is too slow or too fast over one page
+
+Over most pages the cursor is the game's own and moves at the game's speed. When a game menu above the page stops
+the game's cursor (the log says `MenuCursor stalled under mouse input — integrating raw deltas (scale N)`),
+Magelight moves the drawn cursor itself at the speed it learned from the game's menus, `N` pixels per mouse count.
+Before 1.11.1 that speed rose every time the page gave the mouse to a game menu and took it back (`scale` 2.35,
+3.50, 4.47 ... in the log); it now stays. To choose the speed yourself, set `"cursorScale"` in `Magelight.json`
+(see the table below): the log line then says `set by cursorScale`.
+
+**Fallout 4:** the game's cursor never follows the mouse under a page, so Magelight always moves the drawn cursor
+there, at 2 pixels per mouse count (it learns no speed from the game: Fallout 4 re-places its cursor as each menu
+opens); `cursorScale` sets another, over every page.
+
 ## Something draws over the page or its cursor
 
 In the UI-pass composite (`composite` `ui`, or `auto` behind an upscaler or a swapchain wrapper)
@@ -497,13 +556,14 @@ Keep such boxes opaque or drop the radius. Known engine defect.
 | Settings | `<My Games>\SKSE\Magelight.json`, created by hand (see "Magelight.json" below) |
 | Page storage | `<My Games>\SKSE\Magelight-cache\<modId>\`: one folder per mod, shared by every save, character and mod-manager profile, not rolled back when a save loads. Delete a mod's folder (game closed) to reset it |
 | Runtime | `Data\SKSE\Plugins\Magelight\` |
-| Manifest mods | `Data\Magelight\<ModId>\` |
+| Manifest mods | `Data\Magelight\<modId>\` |
 
 ## Magelight.json
 
 Optional; every key has a default. Create it by hand beside `Magelight.log` (a copy in
 `Data\SKSE\Plugins\Magelight\` is read only when there is none there). The log names the file
-it read, or says that defaults are in effect.
+it read, or says that defaults are in effect, and then the toggle key in use (`toggle key F6 (scancode 64)`). A file
+that is not valid JSON (a comment, a trailing comma) is ignored whole: the log says `Magelight.json unreadable`.
 
 ```json
 { "toggleKey": "PageUp", "logLevel": "info", "hotkeys": { "Magelight.Badge/panel": "F4", "Magelight.Badge/badge": 0 } }
@@ -511,8 +571,9 @@ it read, or says that defaults are in effect.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `toggleKey` | `201` (Page Up) | The host toggle key, which always leaves UI mode: a DirectInput scancode or a key name, as in `hotkeys` (key names since 0.31.2). `0` or `"none"` turns it off; Escape and each mod's own keys still leave UI mode. A Windows key code is not a scancode: F3 is `61` or `"F3"`, not `114` (the log warns about that mistake since 0.31.2) |
+| `toggleKey` | `201` (Page Up) | The host toggle key, which always leaves UI mode and, from 1.11.0, opens the mod list when no page holds it (see `launcher`): a DirectInput scancode or a key name, as in `hotkeys` (key names since 0.31.2). `0` or `"none"` turns it off; Escape and each mod's own keys still leave UI mode, but the mod list can then be opened only by a chord (see `launcher`; without one, rebind the key instead). A Windows key code is not a scancode: F3 is `61` or `"F3"`, not `114` (the log warns about that mistake since 0.31.2) |
 | `hotkeys` | none | Rebind or disable any mod's hotkey: `"ModId/viewName": "F7"` (a key name or scancode), `0`, `"none"` or `"off"` disables |
+| `launcher` | on | 1.11.0: the mod list, which the toggle key opens while no page holds UI mode and at least one mod listed a page (`MANIFEST.md`, "The mod list"). `false` or `{ "enabled": false }` turns it off: the key then only leaves UI mode, as before 1.11.0. `{ "hide": ["ModId/viewName"] }` leaves rows out. `{ "vrChord": { "modifier": "grip", "button": "a" } }` opens and closes the list from a VR controller (`grip`, `a`, `stick`, `trigger`, `touchpad`; not `menu`, since B / Y leaves every page; optional `"hand": "left"` or `"right"`), and `{ "padChord": { "modifier": "leftShoulder", "button": "start" } }` opens it from a gamepad (`start`, `back`, `leftShoulder`, `rightShoulder`, `leftThumb`, `rightThumb`, `south`, `east`, `west`, `north`, `dpadUp`, `dpadDown`, `dpadLeft`, `dpadRight`, `leftTrigger`, `rightTrigger`; needs the `gamepad` layer on). Neither is set by default; a chord needs both controls, a wrong name is logged and the chord ignored, and with the list off no chord is read. The `settings loaded` log line names the chord in use as `launcherChord` |
 | `devMode` | `false` | Hot reload of page files and the on-page JS error banner; also writes every page console line to the log unless `consoleLog` says otherwise |
 | `consoleLog` | `"warnings"` | Which page console messages go into the log (0.31.0): `none`, `errors`, `warnings` (warnings and errors) or `all` (`console.log`, `info` and `debug` too). Unset, it is `all` with `devMode` and `warnings` otherwise. See "A page's console lines are missing from the log" |
 | `logLevel` | `"info"` | `trace`, `debug`, `info`, `warn` or `error` |
@@ -529,7 +590,8 @@ it read, or says that defaults are in effect.
 | `throttleHiddenTimers` | `true` | 1.9.3: a hidden page's `setInterval` runs about once a second; `false` keeps every page's rate (a view's manifest `"hiddenTimers": "full"` keeps its own) |
 | `lowMemoryFloorMB` | `320` | 1.8.0. From 1.8.1: the free commit a page on a 1920x1080 screen needs before it loads (in 1.8.0 the default was 768 and no page opened below it). A page already loaded needs two fifths of it, a larger screen more; below what the largest page needs, hidden pages are released (0-16384; `0` = off). See "Pages stop opening: the game is low on memory" |
 | `ulFiberMB` | `8` | 1.3.0: the stack pages run on, in MB (8-64; since 1.5.0 a smaller number is raised to 8, with a line in the log, because on Ultralight 2.0 a page's first uncaught error overflows a page stack under about 6 MB): a fiber on the game's main thread, so a page that recurses or nests deeply, or leaves an error uncaught, cannot run out the game's own stack. `0` runs pages on the game's stack, as Magelight 1.2 did; since 1.5.0 the engine's stack reserve is then set past the main thread's stack guarantee. See "A page error ends the UI or the game". With `pageThread` it sizes the page thread's stack instead (`0` = 8) |
-| `keyFallback` | `true` | 1.7.0, flat only: while UI mode is on the game's keyboard is muted and pages get keys from the window. If a key reaches DirectInput and no key press has reached the window this session, the key is passed to the page anyway (`key scan 0x.. reached DirectInput but not the window - passed on`), without auto-repeat. Set it to `false` if a page gets a key twice, and report it with the log |
+| `keyMessages` | `true` | 1.10.1, flat only: when the game holds the keyboard exclusively, Windows sends its window no keys. While a page has the keyboard Magelight takes `RIDEV_NOLEGACY` off the process's raw input registration, so keys come as on any other PC, and puts it back once the page is closed and no key is down (`the game holds the keyboard exclusively ... key messages on`, `the keyboard is the game's alone again`). Set it to `false` if keys misbehave after a page closes, and report it with the log |
+| `keyFallback` | `true` | 1.7.0, flat only: while UI mode is on the game's keyboard is muted and pages get keys from the window. If a key reaches DirectInput and no key press has reached the window this session, the key is passed to the page anyway (`key scan 0x.. reached DirectInput but not the window - passed on`), and from 1.10.1 a held key repeats at the Windows keyboard delay and rate (not Escape, the modifiers or the lock keys). Set it to `false` if a page gets a key twice, and report it with the log |
 | `pageThread` | `true` | 1.7.0, flat only (main-menu pages need it, 1.7.1): pages run on a thread of their own, so their scripts, layout and painting take no time out of the game's frame (the game thread only runs the GPU work they recorded and draws them). A page stuck in a script freezes every page (they share the one page thread) but not the game, and the log names it. Pages show one frame later. Turned off for the session, with a line in the log saying why, on VR, on a graphics device that cannot be used from a second thread, on the deferred path (`pageGpu` `"deferred"`, or when async cannot be used: `forceCpu`, or no usable `MagelightGPU.dll`) when the device (or a wrapper of it) refuses a deferred context or the device in use is the engine's own object behind a replaced `d3d11.dll` or `dxgi.dll` (1.7.2: ENB with `composite` `engine`, say; the first page draw faults on that device, and the log lists the DLLs after `not Windows' own graphics DLLs:` and says which device is in use), or when the thread cannot be created: `the page thread is off - <why>; pages run in the game's frame` (on VR, `pageThread is ignored on Skyrim VR`, when the file asks for it). A thread that starts but gets no renderer from Ultralight logs `the page thread could not start Ultralight; pages run in the game's frame`. `false` puts pages back in the game's frame, for a mod whose page callbacks touch game state (the threading rules in `CPP.md`) or a graphics problem only the thread shows. In the game's frame, behind Community Shaders' frame generation, rounded page rows that only have a hover background can paint black. When it runs: `pages run on a thread of their own (<thread>, N MB stack); it records their GPU work and the game thread replays it (pageGpu async; ...)`, or on the deferred path `...; the graphics driver's command lists are native` (or `emulated by Direct3D`). Set it back to `false` if pages misbehave with it on, and report it with the log |
 | `pageGpu` | `"async"` | With `pageThread`, how the page thread's graphics work reaches the game's device. `"async"` (the default since 1.9.0): the page thread makes no device or context call; it records frames and the game thread replays them at Present, within `asyncBudgetMs` and `asyncBudgetMB`, so the engine's own device behind a replaced `d3d11.dll` or `dxgi.dll`, or a refused deferred context, does not turn the page thread off (a single-threaded device still does). When async cannot be used (`forceCpu`, no usable `MagelightGPU.dll`, or a game context whose blend states another mod swaps, 1.9.3: Community Shaders' HDR or frame generation) it takes the deferred path, with a line in the log. `"deferred"` (1.7.0 to 1.8.x): the page thread records into a Direct3D deferred context and the game thread runs its lists. Try `"deferred"` if pages misbehave since 1.9.0, and report it with the log |
 | `asyncBudgetMs` | `1.5` | `pageGpu` `"async"`: once one frame of the game has spent this long replaying page frames, in milliseconds, it starts no further operation (the one under way always finishes, so a single large one can run over). A page frame cut short goes on at the next frame, so a heavy page appears a few frames later instead of in one long frame. `0` = no limit |
@@ -539,8 +601,9 @@ it read, or says that defaults are in effect.
 | `cursorFile`, `cursorHeight` | `""`, `24` | The cursor is drawn in code (it glows over a clickable element and becomes an I-beam over text); `cursorFile` replaces it with your own image (relative to the runtime folder, or absolute, placed by `cursorHotspotX/Y`). `cursorHeight` is its height in pixels at 1080p (8-256), scaled with the resolution: 24 is 48 px at 4K |
 | `cursorHotspotX`, `cursorHotspotY` | `0`, `0` | The pointer pixel of a `cursorFile` image, 0-1 across and down |
 | `cursorForce`, `modCursors` | `false`, `true` | 0.31.0: mods may bring their own cursor. `cursorForce` `true` shows yours (your `cursorFile`, else the drawn cursor) everywhere, over every mod's cursor and over pages that hide the pointer. `modCursors` `false` ignores mods' cursor images and colours (0.31.1), but a page that draws its own pointer still hides yours. See "The cursor looks different over one mod, or disappears" |
-| `loadStagger`, `loadBudgetMs` | `true`, `8` | 0.31.0: views not yet opened start loading their pages one per frame after a load, the next once the previous page is ready or failed (or 100 ms passed) and the last frame's page work took under `loadBudgetMs` (1-100), at most about a second per batch; a view being opened, or visible at creation, loads at once. `false` loads every page in the same frame, as before 0.31.0. See "Performance" |
+| `loadStagger`, `loadBudgetMs` | `true`, `8` | With a free slot, hidden starts wait for the previous page to settle and the last update to run under budget (1–100 ms), or 100 ms since the last start. After one second, eligible frames start one page, or two when settled, under budget and two slots are free. Opened pages skip the queue. `false` disables staggering and the slot limit. |
 | `skipGameCursor` | `true` | 1.2.0: while a page holds UI mode, the game's own cursor is not drawn (its Cursor Menu's draw is skipped), so the game's Cursor Menu cannot draw over Magelight's cursor (a mod drawing a cursor of its own still can). Flat only. `false` installs nothing |
+| `cursorScale` | `0` | 1.11.1: how far the drawn cursor moves per mouse count while Magelight moves it itself, which it does when a game menu above the page stops the game's own cursor (`MenuCursor stalled under mouse input` in the log). `0` uses the speed learned from the game's menus; `0.1` to `10` sets it, a larger number being faster. No effect while the game moves its own cursor, or on VR |
 | `clipCursor` | `true` | 1.5.1: while a page holds the mouse and the game is in front, Windows' cursor is kept inside the game window, and let go on exit and on focus loss (a clip that was there before is put back). Flat only. `false` never clips |
 | `pinGameCursor` | `true` | 1.5.1: while a page holds UI mode, the game's Cursor Menu is not closed when another menu opens over the page (the engine would close it and build a new one, which a mod reading it every frame can crash on); it still closes with the page. Flat and VR. `false` installs nothing |
 | `blockPolledKeys` | `true` | 0.31.10: while a page holds UI mode, other SKSE plugins that ask Windows for the key state themselves (`GetAsyncKeyState` / `GetKeyState`) read every keyboard key as up, so typing into a page cannot fire their hotkeys. The plugin whose page it is is exempt, and from 1.8.0 a page can let named plugins or keys through (`SetViewPolledKeys`, manifest `polledKeys`). `false` installs no filter |
@@ -557,7 +620,10 @@ page size of fullscreen views), `keyboard` (`true`: Magelight's own laser keyboa
 fields; since 0.31.9 in the colours of the mod whose page you type into when it gives some: `view N hostTheme` or `view N keyboard theme` in the log; since 1.5.0 laid out for the field's `inputmode`, with edit buttons in its bar), `runtimeKeyboard` (`false`), `beam` (`true`) and `beamAlpha` (0.55) for the laser,
 `cursorScale` (0.012) and `cursorDot` (`true`) for its pointer, `suppressRuntimeLaser` (`true`:
 hide OpenComposite's own menu laser over Magelight pages), `aimUseTip` (`true`) and
-`aimPitchDeg` (-35) for the controller's aim.
+`aimPitchDeg` (-35) for the controller's aim, and `gripAxis` (unset: the grip's analog axis counts
+as the grip beside its button on every controller but the Index, where the axis rises from
+fingers resting on the handle and only a squeeze counts; `true` counts it on every controller,
+`false` on none; the log's `controller type` line says which each hand got).
 
 ## The UI stopped working partway through a session
 
@@ -716,7 +782,9 @@ with the log, and set `"ulFiberMB": 0` until a fix.
 
 `Magelight VEH: exception ...` records each serious exception raised on any thread of the
 game, once per place it happens (up to 64 places a session), including ones another mod raises and
-handles itself: most of them are exactly that and are not crashes (the first such line says so).
+handles itself. Each entry includes the stack and says `first chance`. The exception may be handled
+later. Application-defined codes with the customer bit set appear as warnings, system faults as errors.
+Keep the default `info` log level to see the thread stacks under a stall warning.
 The `Magelight VEH:   #01 <module>+0x...` lines under it are the calls that led there, most recent
 first: they tell a fault Magelight caused from another mod's or the game's own (a stack overflow
 gets the one line only). Magelight never handles these exceptions, so the mod that raised one, the

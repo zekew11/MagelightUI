@@ -13,6 +13,12 @@ The **"added in"** column is the version to put in `minHost` (manifest) /
 
 | Added | Gate | Feature |
 |---|---|---|
+| 1.12.1 | 11201 | *magelight.replayLatest(channel, on)* for state updates, bounded pre-mount replay and independent file replies |
+| 1.12.0 | 11200 | Reading files: a manifest's `"readFolders"` names folders inside Data that its pages list and read with `magelight.files` (`list`, `stat`, `read` as text or base64; promises; read-only, 8 MB a read, 4096 entries a listing); `Magelight.json` `"readFolders"` (`false`, or `{ "deny": [modId] }`); `QueryCapability("readFolders")`; SDK `host.files` and the mock's `files` |
+| 1.11.1 | 11101 | Main-menu pages draw in the game's UI pass (`MagelightOverlay` / end-of-frame fallback) behind swapchain wrappers, Streamline and upscalers instead of bypassing to `Present` |
+| 1.11.0 | 11100 | The mod list: a manifest view's `"launcher"` (`true`, or `{ "title", "icon" }`) lists it in a page of the host's own that the toggle key opens while no page holds UI mode; a pick opens the view as its hotkey would; `Magelight.json` `"launcher"` (`enabled`, `hide`); `QueryCapability("launcher")` (0 when the list is off or nothing opens it). `SetViewLauncherEntry(view, desc)` lists a view a plugin created, opened by the host or by the plugin's own `open` callback; Papyrus `SetLauncherEntry` / `ClearLauncherEntry` and the `Magelight_LauncherOpen` ModEvent do the same for a script. `Magelight.json` `launcher.vrChord` / `launcher.padChord` open the list from a VR controller or a gamepad; over the main menu the list shows main-menu pages. A manifest whose `modId` is `Magelight`, the host's own, is refused |
+| 1.10.1 | — | `ModHandle` and `ViewHandle` in `MagelightUI_API.h`: other names for `ModId` and `ViewId` (the header only: no `minHost` needed) |
+| 1.10.1 | 11001 | A manifest's views join the mod of a DLL that registered its slug before Magelight read the manifests (a DLL whose name sorts before `Magelight.dll`); before, the manifest was refused |
 | 1.10.0 | 11000 | Loading-screen pages: `SetViewLoadingScreen(view, on)` lets a view draw while the game's loading screen is up (opt-in per view, off by default), manifest `"loadingScreen"`, `QueryCapability("loadingScreen")` (flat, page thread); `Magelight.json` `"loadingScreenPages": false` turns it off |
 | 1.10.0 | 11000 | Screen readers: `SetAccessibilityListener(mod, fn, user)` hears what a screen reader would say about every mod's shown pages (focus, active items, states, edits, live regions, dialogs, the page on UI-mode entry), read by the page core while a listener exists; page `window.magelight.a11y.announce(text, { assertive })` and `data-ml-a11y="off"`; `QueryCapability("a11y")` |
 | 1.10.0 | 11000 | `GetUIModeView()`: the view that holds UI mode, any mod's (0 when none); `QueryCapability("uiModeView")` |
@@ -72,6 +78,26 @@ The **"added in"** column is the version to put in `minHost` (manifest) /
 | 0.12.0 | — | `BindHotkey` registry; manifest `hotkey` |
 | 0.11.0 | — | Sessions / manifest docs |
 | 0.10.0 | — | API v4 (`MagelightApi4`): per-mod registration, texture images, UI mode, events |
+
+## 1.12.5.0-fo4 - Unreleased (the `fo4-port` branch)
+
+Upstream 1.12.5 merged into the Fallout 4 build (from 1.10.0): the mod list (1.11.0), read folders (1.12.0), the
+drawn cursor's scale, and the page thread's replay limits, paced hidden loads and diagnostics (1.12.1-1.12.5). The
+upstream entries below say what each does; on Fallout 4:
+
+- **The mod list** opens with the host's toggle key (Page Up unless `Magelight.json` sets another) when no dev page
+  is on the key and a mod listed a view, behind the same gate as every hotkey: not over the Pip-Boy, a terminal, a
+  container or the console. No gamepad chord: the gamepad layer is not ported yet. A Papyrus row's open event is the
+  external event `Magelight_LauncherOpen` (`strArg` = the modId, `view`), not a ModEvent. The open list takes keyboard
+  and mouse only.
+- **Read folders** refuse `F4SE` and `F4SE/Plugins` as Skyrim's refuse the SKSE folders.
+- **The drawn cursor** keeps 2 pixels per mouse count, as before; `Magelight.json` `"cursorScale"` (new upstream) sets
+  another. Upstream's learning from the game's menus stays off: Fallout 4 re-places its cursor as each menu opens,
+  which would read as fast mouse movement.
+- **Main-menu pages** follow the in-game composite target (upstream 1.11.1): the UI pass where in-game pages draw there
+  (`composite` `ui`, or `auto` behind a wrapper), else Present as before. Not yet run on Fallout 4.
+- The main-thread check (1.11.1) has no engine field to ask on Fallout 4: it keeps the thread F4SE loaded the plugin
+  on, and logs the game window's thread beside it.
 
 ## 1.10.0.0-fo4 - Unreleased (the `fo4-port` branch)
 
@@ -148,6 +174,198 @@ porting plan is PortingPlan.md; what has been run in game is in docs/TROUBLESHOO
   exception in a script call ends that call, not script delivery for the session.
 - **No stall reports at quick loads (1.10.0.1).** F4SE sends the load's start off the main thread, and the host acts
   on it only after the load, so the stall watchdog took the gap as a stall; it now skips a gap a load began in.
+
+## 1.12.5 - 2026-12-16
+
+The first release since 1.11.0. It also carries the 1.11.1 to 1.12.4 entries below, which were not released
+on their own; a host at 1.12.5 passes every gate they list.
+
+- Slow button presses and releases now report the receiving view ID, whether the
+  pointer was captured, and time inside and outside Ultralight's `FireMouseEvent`.
+  The page thread batches these measurements with its existing two-second report.
+
+## 1.12.4 - Unreleased
+
+- The page thread breaks down slow input by event type, hit testing, editing and tooltips.
+  Reports count consecutive moves already merged by the queue. Pointer routing is unchanged.
+- Async replay reports peak drain time, queue depth before replay and the slowest operation,
+  including its name, upload bytes and draw command count. The replay budget is unchanged.
+
+## 1.12.3 - Unreleased
+
+- The staggered loader reserves up to three slots for hidden pages awaiting DOM ready. A slot
+  expires after two seconds so a missing callback cannot hold up the queue indefinitely.
+  Opening a page still bypasses the queue. Large batches may take longer to finish.
+- The page thread reports the slowest setup, load, lifecycle, input, bridge and image work
+  together for the frame with the highest pre-update cost in each interval above 8 ms.
+- Prepaint timing and behavior are unchanged.
+
+## 1.12.2 - Unreleased
+
+- After the first second of staggered loading, Skyrim starts at most two hidden pages per frame.
+  Large batches can take longer to reach DOM ready. Showing a page still skips the queue.
+- The log breaks down the slowest page frame in each two-second interval if it exceeds 16.67 ms.
+- Process-wide first-chance exceptions get one entry per captured stack. Application-defined
+  codes appear as warnings. Stall reports include the gap and group stack details by thread.
+
+## 1.12.1 - Unreleased
+
+- Skyrim passes messages to JavaScript as strings. Large file replies avoid generating and evaluating a script.
+- File responses have their own queue for each document. They survive an ordinary message burst and expire with
+  the document. A full request or reply budget rejects the request with `busy`.
+- The page core and SDK mock retain up to 256 messages or 4 MiB of UTF-16 channel and payload text per document
+  before subscription. Use `magelight.replayLatest('stats')` for state that supersedes older updates.
+- After the caller detaches a texture image, unregistering it retires its GPU resources and preserves the URL.
+  Hidden prepaints wait while the async recorder is full.
+- Developer mode logs stage percentiles, packet age, UI-pass cost and the slowest async replay operation.
+  The existing async backlog reading now follows replay.
+
+## 1.12.0 - Unreleased
+
+### What players notice
+
+- **Index controllers: the grip is a squeeze.** Resting your fingers on an Index controller's handle no longer
+  counts as the grip, so a page is no longer grabbed or recentred when you only shift your hand, and a grip chord
+  needs a real squeeze. With bindings that put the grip's pull on its axis (VRIK's Index bindings do), Magelight
+  read that finger-contact value as the grip. Other controllers are unchanged. `Magelight.json`
+  `"vr": { "gripAxis": true }` brings the old reading back, `false` ignores the axis on every controller, and
+  `Magelight.log` says which each hand uses (`controller type`).
+- **Mods that read files.** A page-only mod can now read files from folders its manifest names, without a program of
+  its own running beside the game. `Magelight.log` names each folder a mod reads at load.
+  `Magelight.json` `"readFolders": false` turns this off for every mod, `"readFolders": { "deny": ["ModId"] }` for
+  the mods named.
+
+### For mod authors
+
+- **Manifest `"readFolders"`**: folders inside `Data` the mod's pages may read, e.g.
+  `["SKSE/Plugins/MyTool/data"]`. Pages call `magelight.files.list(path)`, `.stat(path)` and
+  `.read(path, { as: 'text' | 'base64' })`, each a promise; a refusal rejects with an `Error` whose `code` says why.
+  Read-only; paths stay inside the named folders (no `..`, drives, streams or device names, and no folder link
+  below a named folder); `Data` itself, `SKSE` and `SKSE/Plugins` are too wide to name; 8 MB a read, 4096 entries
+  a listing, 16 requests waiting per view; the reads run on a thread of their own. On the Cyberpunk host
+  `magelight.files` rejects `unavailable`; a host older than 1.12.0 has no `magelight.files` at all. SDK: `host.files`, the `FilesHelper` / `FileEntry` / `FileStat` types, and
+  `installMock({ files })`. See `docs/MANIFEST.md`, "Reading files".
+- Offline gate: `tools/readfolder-test` (`src/ReadFolderCore.h`: the path rules, which folder a request reads, the
+  deny list, base64); `tools/pagecore-test` checks the `files` part.
+
+## 1.11.1 - Unreleased
+
+### What players notice
+
+- **Pages open on setups that load SKSE plugins on a thread of their own.** Magelight starts its pages only on the
+  game's main thread, which it took to be the thread SKSE loaded it on. Where a plugin loader runs on a short-lived
+  thread instead, no page ever opened: every view was refused with `renderer not initialised yet (world not ready)`.
+  Magelight now asks the game which thread is its main one, and moves to it when the engine and the game window both
+  name the same thread. `Magelight.log` names the threads when they differ, and says so when in-game frames never
+  reach the main thread.
+- **The log names the toggle key you set.** `Magelight.log` said `Page Up toggles UI mode` whatever `toggleKey` held,
+  so a working rebind looked as if it had been ignored. It now says `toggle key F6 (scancode 64)` once
+  `Magelight.json` has been read, or the default when there is no file.
+- **The cursor keeps its speed over a page that shares the mouse with a game menu.** Over a page that sits on a game
+  menu (a RaceMenu interface, for one), the cursor Magelight draws got faster every time the page handed the mouse
+  to that menu and took it back, until it was too fast to use. It now moves at the same speed every time: the
+  game's own, which Magelight also learns while you move the cursor in the game's menus, so such a page no longer
+  starts with a slow cursor once you have used one.
+- **`Magelight.json` `"cursorScale"`** sets that speed yourself (0.1 to 10, larger is faster; `0`, the default,
+  uses the learned one). It applies while Magelight moves the cursor itself, which the log reports as
+  `MenuCursor stalled under mouse input`.
+- **Typing with an IME no longer leaves parts of a page deaf to the mouse.** After a composition (Chinese, Japanese
+  or Korean input), layers a page had marked click-through caught the mouse and blocked whatever lay under them:
+  no hover, click or wheel there until the page reloaded. Each composition left one more style sheet behind that
+  forced `pointer-events: auto` on every element. Found and fixed by simonlsp.
+
+### How it works
+
+- The learned cursor scale took the distance the game's cursor travelled while no page held the mouse as one mouse
+  event's movement, which hit the 10x cap and was blended in at every return to UI mode (1.00, 2.35, 3.50, 4.47
+  ...). The host now follows the game's cursor in the game's own menus too, and learns there. The first movement
+  after a page takes the mouse or gives it back is no sample, and neither is one outside 0.1 to 10 pixels per
+  count, one that ended on the picture's border, or one with an axis the edge held still. A takeover stands when
+  the mouse changes hands with the game's cursor still stopped. The rule is `src/CursorScaleCore.h`, with
+  `tools/cursorscale-test`.
+
+### Fixed
+
+- **Main-menu pages now show on render pipelines that draw the game's UI on a target of their own (Theo's Render Pipeline).** Main-menu pages were drawn at `Present`, after the game's UI pass, and such a pipeline discards what is drawn there: a main-menu page stayed invisible while every in-game page showed. Main-menu pages now draw as in-game pages do: in the game's UI pass (the `MagelightOverlay` carrier, or the end-of-frame fallback behind a wrapper) wherever in-game pages draw there, and at `Present` on a plain swapchain. If the page thread is refused at the main menu, the carrier is hidden when UI mode ends. Contributed by heathbrownkeyworks.
+
+## 1.11.0 - 2026-12-05
+
+### What players notice
+
+- **One list for mod pages.** A mod can now put its page in a list instead of taking a key for it. Press the Magelight
+  key (PageUp unless you changed `toggleKey`) while no page is open: the list comes up as a grid of cards, each with
+  the mod's icon or a drawn letter. The arrow keys or the mouse choose a mod, Enter or a click opens its page, typing
+  searches, Escape closes. A gamepad works in the open list. The
+  list shows only pages whose mods asked to be in it, so with none installed the key does what it did before.
+  `Magelight.json` `"launcher": { "enabled": false }` turns the list off and `"hide": ["ModId/viewName"]` leaves
+  rows out.
+- **The list without a keyboard.** From a VR controller or a gamepad nothing opens the list until you give it a
+  chord in `Magelight.json`: one control held and one pressed, for example
+  `"launcher": { "vrChord": { "modifier": "grip", "button": "a" } }` for a VR controller or
+  `"launcher": { "padChord": { "modifier": "leftShoulder", "button": "start" } }` for a gamepad. The VR chord also
+  closes the list; on a gamepad B does. `docs/TROUBLESHOOTING.md` lists the names.
+- **The list at the main menu.** The key also opens the list over the main menu, with the pages that work there.
+
+### For mod authors
+
+- **Manifest `"launcher"`** on a view: `true`, or `{ "title": "...", "icon": "icon.png" }`. The view gets a row in the
+  host's mod list and `hotkey` becomes optional. A pick opens the view as its hotkey would (same `__uimode`, same
+  `UIModeEntered`, paused with `hotkeyPause`), so the page needs no change. A `hud` or click-through view cannot be
+  listed. A mod that relies on the list alone must set `"minHost": "1.11.0"`: an older host ignores the key. See
+  `docs/MANIFEST.md`, "The mod list".
+- **`SetViewLauncherEntry(view, desc)`** (v4, gate 11100) lists a view your plugin created: a title, an icon, and
+  either the host opens the view as a `BindHotkey` toggle would (`kLauncherFlagPause` pauses), or it calls your
+  `open` callback on the game thread once the list has closed and you open your page your own way. `nullptr` removes
+  the row. See `docs/CPP.md`, "The mod list".
+- **Papyrus `SetLauncherEntry(view, title, iconPath, pauseGame, openEvent)`** and `ClearLauncherEntry(view)` list a
+  view a script drives (guard with `GetVersion() >= 11100`). With `openEvent` the host only closes the list and
+  sends the ModEvent `Magelight_LauncherOpen` (`strArg` the modId, `numArg` the view), and the script opens the view
+  its own way. See `docs/PAPYRUS.md`.
+- **Over the main menu** the list shows only views that are main-menu pages (`"mainMenu": true`, `SetViewMainMenu`).
+- `QueryCapability("launcher")` is 1 with the toggle key off when the player set a chord this runtime reads.
+- **Cyberpunk.** MagelightCP reads the manifest's `"launcher"` too and has the same list, on a key of its own
+  (`cyberpunk/CHANGELOG.md`).
+- **One page core for every host.** The script the host installs in each page moved out of `Magelight.cpp` into
+  `src/PageCoreScript.h` (with `src/ImeScript.h` and `src/TooltipScript.h`), and MagelightCP builds its pages' core
+  with the same function. Nothing a page sees changes: the script each host installs is byte for byte what it was.
+  `tools/pagecore-test` checks what goes in for each host; `tools/ime-box-test` no longer needs node.
+- A message from the host reaches `window.<channel>` before `magelight.on(channel)`, so a channel named after a
+  global function never reaches a subscriber, a listener's own name included (the host installs `window.<name>` for
+  each): `docs/SDK.md` now says so.
+- Offline gate: `tools/launcher-test` (`src/LauncherCore.h`: a title's cleaning and limit, the hide list, the icon
+  kinds, the order, the page's message and its pick, the chord names and rule, the main-menu rule).
+
+## 1.10.1 - Unreleased
+
+### What players notice
+
+- **Pages get normal typing when the game holds the keyboard exclusively.** Skyrim asks for the keyboard exclusively for
+  whatever window is active while it starts. On PCs where that succeeds Windows sends the game's window no keys, so a
+  page got none until an alt-tab, or (from 1.7.0) only what the key fallback passed on. Magelight now turns the window's
+  key messages on while a page has the keyboard, and off again after it. `Magelight.log`: `the game holds the keyboard
+  exclusively`. Flat only. `"keyMessages": false` in `Magelight.json` turns it off.
+- **Held keys repeat when the game's window gets no keys.** On some PCs, and with SimpleIME, Magelight passes keys to
+  the page itself (`Magelight.log`: `reached DirectInput but not the window - passed on`). A key held down there acted
+  once, so Backspace had to be tapped for every letter. It now repeats at the player's Windows keyboard delay and rate;
+  Escape, the modifiers and the lock keys do not. Flat only: VR already did. While SimpleIME types into a field
+  (Japanese, Chinese or Korean, or once it has typed there) its text repeats by itself, and Backspace, the arrows and
+  the other keys still do not: during a composition they would go on into the text around it.
+
+### For mod authors
+
+- **A DLL that registers before Magelight reads the manifests adopts its manifest mod.** SKSE sends `kDataLoaded`
+  in load order, by DLL file name, so a plugin whose name sorts before `Magelight.dll` could register its slug
+  before Magelight read `Data/Magelight/<modId>/manifest.json`. The manifest was then refused ("modId already
+  registered by a DLL") and its views were never created, so `FindView` found nothing. The manifest's views now join
+  the plugin's mod when Magelight reads the folder. They exist only after Magelight's own `kDataLoaded`: find them
+  on their `ViewDomReady` or later. The mod keeps the plugin's session, and its name and version when it gave them; a
+  network policy the plugin set first stands over the manifest's `network`, and an error in one of the manifest's
+  views reaches the plugin's `onLog` too. Gate on `hostVersionNumber >= 11001`. See "What happens at runtime" in
+  `docs/MANIFEST.md`.
+- **`ModHandle` and `ViewHandle`.** `ModId`, the number `RegisterMod` returns, differs from `modId`, the mod's name,
+  only by a capital letter. The header now also names the two handle types `ModHandle` and `ViewHandle`. They are
+  the same types (`using`), so nothing changes for a built plugin and `ModId` and `ViewId` stay. Code that uses the new
+  names needs the 1.10.1 header to compile, and runs on any host, 1.10.0 and older included.
 
 ## 1.10.0 - Unreleased
 

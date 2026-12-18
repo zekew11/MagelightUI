@@ -17,7 +17,9 @@ for upstream merges and are not built. The plan is PortingPlan.md; the state of 
 
 Repo: `https://github.com/Severause/MagelightUI`. Work on a branch and open a PR; the
 maintainer reviews and merges. Run `git remote -v` before any push and push only to the
-remote you mean. No double quotes in commit messages; trailer
+remote you mean. A PR that changes `cyberpunk/`, `docs/CYBERPUNK.md` or a header that host shares
+mentions its author (CONTRIBUTING.md, The Cyberpunk host); such a change never reaches `main` by a
+direct push. No double quotes in commit messages; trailer
 `Co-Authored-By: Claude <model> <noreply@anthropic.com>`.
 
 ## Layout
@@ -26,7 +28,7 @@ remote you mean. No double quotes in commit messages; trailer
 src/Magelight.cpp/.h        the host (hook, thread rules, views, input, cursor, images, events)
 src/MagelightApi4.cpp/.h    the v4 mod registry (identity, events, UI-mode owner, results)
 src/MagelightApiExport.cpp  the exported C ABI tables (v1..v4) — ORDER = struct member order
-src/MagelightManifest.cpp   Data/Magelight/<ModId>/manifest.json loader (docs/MANIFEST.md)
+src/MagelightManifest.cpp   Data/Magelight/<modId>/manifest.json loader (docs/MANIFEST.md)
 src/MagelightPapyrus.cpp    the Papyrus tier natives (papyrus/Magelight.psc, docs/PAPYRUS.md)
 src/MagelightDevWatch.cpp   devMode hot reload (folder watchers -> ReloadView)
 src/MagelightFonts.cpp      the font loader: wraps the SDK's Windows loader (compiled in) with a last resort that always loads (src/fonts: DejaVu Sans, an RCDATA resource)
@@ -36,11 +38,17 @@ src/GamepadCore.h           the gamepad layer's rules (1.6.0): who holds the pad
 src/PathTextCore.h          paths as text: every std::string path is UTF-8 (FromUtf8 / ToUtf8, ToFileUrl, what the file system is asked for); never path(std::string) or path::string()
 src/GamepadScript.h         the page core's gamepad helper, window.magelight.gamepad (focus scopes, prompts)
 src/PageThreadCore.h        the page thread's rules (1.7.0): when it may run (Decide), the handoff of page frames to the game thread, OwnedMutex (a faulting page thread gives back its locks)
+src/CursorScaleCore.h       the drawn cursor while a game menu stops the game's own: the learned pixels per mouse count, the takeover, what a page taking the mouse forgets, Magelight.json "cursorScale" (std only)
 src/LowMemoryCore.h         the low-memory guard's rules (1.8.0): what a page needs to open, the guard's floor and hysteresis, the page files' growth, the setting's clamp; the clock a hibernate budget runs from (1.10.0: a view never shown counts from `MlView::paintableAt` unless it prepaints, one such release per frame in `HibernateIdleViews`)
 src/FocusShareCore.h        focus sharing's rules (1.9.0): which view a press moves the keyboard to, when it goes back
 src/HitTestCore.h           content hit testing's rules (1.9.2): which view under the pointer takes it, which pages are asked, the cursor's rule, the page function
 src/PageRootCore.h          page roots (1.9.2): the file system's containment test, the folders AddPageRoot takes, which root a page reads from
+src/MainThreadCore.h        which thread is the game's main thread (1.11.1): the load thread, or the one the engine and the game window both name; the warning when in-game frames never reach it
 src/A11yCore.h              the accessibility channel's rules (1.10.0): which reader messages pass, the per-view rate gate, which views deliver
+src/MagelightLauncher.cpp   the mod list (1.11.0): the host's own page of the views mods listed, the toggle key's open, the hand-over to a picked view
+src/MagelightFiles.cpp      magelight.files (1.12.0): a manifest's readFolders, the page's '__files' requests, the reader thread
+src/ReadFolderCore.h        readFolders' rules: the path rules, which declared folder a request reads, the deny list, base64
+src/LauncherCore.h          the mod list's rules: a title's cleaning and limit, the hide list, the icon kinds, the order, the page's message and its pick, the chord names and rules, what is listed at the main menu (also compiled into cyberpunk/)
 src/A11yScript.h            the page core's accessibility reader, window.magelight.a11y (names, roles, states, live regions, dialogs)
 src/MainFO4.cpp             the F4SE entry: plugin record, runtime preload, F4SE messages onto the main thread (invariant 1)
 src/Game.h, GameFO4.cpp     the game seam (docs/FO4_SEAM.md): every engine address as a RuntimeId (AE, NG, OG ids; a vtable one id), code addresses with a prologue check (OG's own where it differs)
@@ -49,11 +57,15 @@ src/MagelightVRStub.cpp     the VR presenter's interface as no-ops, for the flat
 ports/commonlibf4/          the vcpkg overlay port of alandtse/CommonLibF4 (MIT, pinned) and its MG patches 0001-0003
 src/MagelightPapyrusFO4.cpp the Papyrus tier on Fallout 4, and host events to scripts through F4SE's external events (docs/PAPYRUS.md)
 src/MagelightSoundFO4.cpp   host-played UI sounds on Fallout 4
+src/PageCoreScript.h        the page core every host installs: PageCore::Build composes __MAGELIGHT__, window.magelight and the parts a host has the other half of (shared with cyberpunk/)
+src/ImeScript.h             the page core's IME candidate box ('__ime'; ImeCore.h has the host's rules)
+src/TooltipScript.h         the page core's tooltip ('__tooltip'; TooltipCore.h has the host's half)
 papyrus/Magelight.psc       the script consumers compile against (staged as Scripts/Magelight.pex)
 interface/fo4/              the AS3 focus movie (magelightfocus.swf, generated by make_magelightfocus.py); interface/magelightfocus.swf is Skyrim's AS2 one
 tools/ingame/               MgTestPlugin.h: the in-game test plugins' record, log and data-loaded call, F4SE or SKSE
 spikes/fo4/                 the porting spikes (0.x, D7): each a standalone F4SE plugin; results in docs/FO4_RESEARCH.md
 views/gate/                 the version-gate notice page
+views/launcher/             the mod list's page (also staged into the Cyberpunk host, whose capabilities hold `launcher` only: keep it working without the others)
 examples/                   manifest example mods (build.ps1 -Examples stages them)
 api/MagelightUI_API.h       the PUBLIC header consumers vendor (SA: Native/src/MagelightUI_API.h)
 gpu/                        MagelightGPU.dll — D3D11 GPUDriver adapted from the SDK's reference driver (Zlib), C ABI only
@@ -70,7 +82,7 @@ tools/visibility-test/      View::set_visible on CPU and GPU views: hidden pages
 tools/pathtext-test/        src/PathTextCore.h's conversions, and a page loaded through Ultralight from a folder named in Chinese and Cyrillic with # and % (build.bat)
 tools/input-test/           src/InputCore.h's key events on the flat and VR paths, the polled-keys exemption, the releases, the leave, the pointer guard (the context-menu guard in every frame, with its menufault and armfault controls), the input queue's rule, content hit testing's page function and the lost keys (build.bat; MinHook from the build dir)
 tools/ime-test/             src/ImeCore.h's candidate-list parsing and '__ime' payload rules (ime_test), the Editor calls the native composition relies on (imeprobe); build.bat builds and runs both
-tools/ime-box-test/         the page core's IME candidate box in Ultralight's own WebKit: a reading the Editor composed, zoom, an iframe editor, device scale, the opt-outs (build.bat; needs node)
+tools/ime-box-test/         the page core's IME candidate box in Ultralight's own WebKit: a reading the Editor composed, zoom, an iframe editor, device scale, the opt-outs (build.bat)
 tools/editor-test/          src/EditStateCore.h's text-focus rules on real EditableState reports, typed text as the host fires it, views/keyboard's layouts (build.bat)
 tools/gamepad-test/         src/GamepadCore.h's ledger, router, keys style and packet (build.bat)
 tools/gamepad-page-test/    the gamepad helper in Ultralight's own WebKit: focus by geometry under zoom and device scale, scopes, editing, stale packets (build.bat)
@@ -79,9 +91,15 @@ tools/stack-test/           MgStackTest (the in-game stack tests, package.ps1 zi
 tools/deferred-test/        the GPU driver on the page thread's deferred context against the immediate context, byte for byte, MSAA, WARP's emulated lists, a View freed while held; then the async path (`--mode async`, contract 4; a `MgGpu_AsyncPurge` halfway, contract 5) against the immediate context, with and without a budget (build.bat)
 tools/bench-test/            what a page costs per frame through MagelightGPU.dll, for comparing two SDK builds: bench.cpp, run.ps1 (both builds, alternating passes), compare.py
 tools/polledkeys-test/      src/PolledKeysCore.h's rule for the key reads a page lets through, its list checks and the manifest's key names (build.bat)
+tools/cursorscale-test/     src/CursorScaleCore.h's learning, takeover and re-entry rules (build.bat)
+tools/vrgrip-test/          src/VRGripCore.h's rule for when a VR controller's grip is held (build.bat)
 tools/lowmemory-test/       src/LowMemoryCore.h's needs, floor, hysteresis, growth room and setting clamp, the video-memory guard, ReleasedMayReload and hibernation's clock (build.bat)
+tools/mainthread-test/      src/MainThreadCore.h's decision and its run of foreign frames (build.bat)
 tools/focusshare-test/      src/FocusShareCore.h's press and settle rules (build.bat)
 tools/hittest-test/         src/HitTestCore.h's walk, cursor, mode and answer rules (build.bat)
+tools/pagecore-test/        src/PageCoreScript.h's Build: what a host with every part gets, what one with none gets, each switch's own part (build.bat)
+tools/readfolder-test/      src/ReadFolderCore.h's path rules, folder match, deny list and base64 (build.bat)
+tools/launcher-test/        src/LauncherCore.h's title, hide, icon, order, message, pick, chord and main-menu rules (build.bat)
 tools/pageroot-test/        src/PageRootCore.h's containment, folder rules and deepest root (build.bat); ingame/ = MgPageRootTest, AddPageRoot in game (-DMG_TEST_PLUGINS=ON, README)
 tools/a11y-test/            src/A11yCore.h's rules, then the page core's reader in Ultralight's WebKit (build.bat); ingame/ = MgA11yTest, a listener that logs every message (-DMG_TEST_PLUGINS=ON, README)
 tools/pagethread-test/      src/PageThreadCore.h: Decide, a replaced d3d11/dxgi, the handoff (no page frame dropped, the game thread never waits, a stuck page included), OwnedMutex released after a fault; src/CxxThrowCore.h: a thrown exception named and stopped at a mod's call, a fault not (build.bat)
@@ -93,7 +111,9 @@ build.ps1                   build → C:\b\mgl (or MG_BUILD_DIR), stage → <tha
 ## Invariants (each cost a debugging arc — do not regress)
 
 1. **Ultralight lives on ONE thread**: created on the game's main thread (= in-game present
-   thread) after `kPostLoadGame`/`kNewGame` (`s_worldReady`, `s_mainThreadId`); frames from any
+   thread) after `kPostLoadGame`/`kNewGame` (`s_worldReady`, `s_mainThreadId`: the plugin's load thread, corrected at
+   kDataLoaded by `ResolveMainThread` when `Main::threadID` and the game window's thread agree on another, since a
+   plugin loader can run SKSE on a thread of its own); frames from any
    other thread skip all Ultralight work (the gate compares with `s_mainThreadId`, the thread that composites;
    `s_ulThreadId` is the thread that owns Ultralight, the page thread with `pageThread`). Violations fastfail with no crashlog. Since 1.3.0
    the frame work runs on an 8 MB fiber of that thread (`UlFiberMain`, `"ulFiberMB"`; never less, `kMinFiberMb`:
@@ -132,7 +152,9 @@ build.ps1                   build → C:\b\mgl (or MG_BUILD_DIR), stage → <tha
    open: kNewGame comes before the Main Menu closes, so it is held (`HoldWorldReady`) and FrameWork takes it once the
    Main Menu and the Loading Menu are closed (`s_worldReadyHeld`). **A task on F4SE's queue never posts itself
    again**: F4SE drains the queue until it is empty, so such a task spins the main thread for good (a New Game hang,
-   2026-12-05). Anything that must wait for a later frame polls from FrameWork.
+   2026-12-05). Anything that must wait for a later frame polls from FrameWork. `Game::EngineMainThreadId` is 0 here
+   (no engine field checked yet), so `ResolveMainThread` keeps the load thread (`F4SEPlugin_Load` runs on the main
+   thread in every run so far; the "main thread kept" line names the game window's thread beside it).
 2. **Listener callbacks fire on the render thread** (JS listeners, DOM ready, console, load
    failed): the game's main thread inside Present, or the page thread with `pageThread` (invariant 27). Game state = `GameTask::Post` (`MagelightGameTask.h` says why), never a raw
    `SKSE::GetTaskInterface()->AddTask`; mods use `PostGameTask`. A new main-thread entry point
@@ -197,7 +219,10 @@ build.ps1                   build → C:\b\mgl (or MG_BUILD_DIR), stage → <tha
    another mod's layer is untouched, and nothing is watched (docs/FO4_RESEARCH.md 0.5). The input stages hook the
    receivers (`MenuControls` slot 0 before it, `PlayerControls` slot 0 after it), not a sink. MenuCursor does not
    follow the mouse under a page (its menu is hidden), so the host's cursor runs on raw deltas at
-   `Game::DefaultCursorDeltaScale` (2) and learns a scale only from movement, never from MenuCursor's jump at open.
+   `Game::DefaultCursorDeltaScale` (2), or `"cursorScale"`, and learns none: every move of MenuCursor is a jump, under
+   a page (placed anew as the focus menu opens) and in the game's own menus as each opens (it raised the scale at
+   every entry, 2026-12-05), so `Game::CursorFollowsMouseUnderPage` false makes `PackCursorPos` forget each one and
+   `OnMainInput` skip `ObserveMenuCursor`.
 7. **Own engine menu** (`MagelightFocus`, kUsesCursor) on UI-mode entry — the engine drives
    MenuCursor only while a cursor-using menu is topmost. On VR an exit with a controller button
    down that was pressed while the page was open keeps that menu and the suspended controls until
@@ -269,7 +294,7 @@ build.ps1                   build → C:\b\mgl (or MG_BUILD_DIR), stage → <tha
   (the runtime folder; the test kits use that one), and logs to
   `My Games\Fallout4\F4SE\Magelight.log`; Skyrim reads `My Games\Skyrim Special Edition\SKSE\Magelight.json` (`toggleKey`, `demoViews`, `stallWatchdog`/`stallThresholdMs`, `exceptionTelemetry`, `blockPolledKeys`, `skipGameCursor`, `clipCursor`, `pinGameCursor`,
   `imageProbe`, `forceCpu`, `cursorFile/Height/HotspotX/Y`, `cursorForce`, `modCursors`, `freezeWorld`, `freezeWorldSkipCapture`,
-  `consoleLog`, `loadStagger`/`loadBudgetMs`, `msaa`, `memoryLogMinutes`, `lowMemoryFloorMB`, `videoMemoryGuard`, `hibernateNeverShown`, `rendererThreads`, `throttleHiddenTimers`, `ulFiberMB`, `pageThread`, `loadingScreenPages`, `pageGpu` / `asyncBudgetMs` / `asyncBudgetMB`, `keyFallback`, `gamepad` (`enabled`, `glyphs`, `trace`, the stick and repeat tuning); `animationTimerDelay` is ignored on 2.0, whose
+  `consoleLog`, `loadStagger`/`loadBudgetMs`, `msaa`, `memoryLogMinutes`, `lowMemoryFloorMB`, `videoMemoryGuard`, `hibernateNeverShown`, `rendererThreads`, `throttleHiddenTimers`, `ulFiberMB`, `pageThread`, `loadingScreenPages`, `launcher` (`enabled`, `hide`, `vrChord`, `padChord`), `cursorScale`, `readFolders` (`false` or `deny`), `pageGpu` / `asyncBudgetMs` / `asyncBudgetMB`, `keyFallback`, `keyMessages`, `gamepad` (`enabled`, `glyphs`, `trace`, the stick and repeat tuning); `animationTimerDelay` is ignored on 2.0, whose
   Free edition caps every View at 60 frames a second). Skyrim's log: `...\SKSE\Magelight.log`.
 - **Desktop first**: any rendering question goes to `tools/desktop-harness` before a game cycle
   (our driver vs AppCore's on the same page; `inject.js` for live CSS bisects).
@@ -290,7 +315,7 @@ a PR that touches `src/`, `api/`, `gpu/`, `build.ps1` or the SDK.
     (invariant 30; a VR binding still closes, and a ToggleVisible binding fires
     either way). Anything looser turns a letter typed into a text field into
     another mod's panel opening. The host's toggle key asks the same gate
-    (`Api4::EngineBlocksHotkey`) before it opens. On Fallout 4 the Pip-Boy,
+    (`Api4::HotkeyOpenBlocked`) before it opens. On Fallout 4 the Pip-Boy,
     terminals and containers do not pause, so `Game::InputMenuOpen` (any menu
     with kUsesMenuContext but Magelight's, CursorMenu and MainMenu) gates too.
 
@@ -557,11 +582,14 @@ a PR that touches `src/`, `api/`, `gpu/`, `build.ps1` or the SDK.
     Ultralight ahead of the world (`PageThread::StartsAtMainMenu`; the page thread still owns it). The engine's own thread
     presents the first seconds of the main menu: those frames stay skipped, and a request before the main thread takes
     over is refused (`MainMenuAskOpens`, `s_mainPresenting`). A page thread refused after such a request ends UI mode
-    (FrameWork), since nothing would draw. The carrier stays closed there (`SyncOverlayMenu`), so frames draw at Present
-    (`ChooseCompositeTarget`), or in the UI pass in engine mode. A view that is not one neither loads nor shows until the
+    and hides the carrier (FrameWork), since nothing would draw. Main-menu pages follow the same composite target as
+    in-game pages (`ChooseCompositeTarget`, `SyncOverlayMenu`): the UI-pass carrier (or end-of-frame fallback behind a
+    wrapper while closed) when UI-pass compositing is active, engine mode from the end-of-frame hook, else Present. A
+    view that is not one neither loads nor shows until the
     first in-game frame (`s_viewsReleased`, `ViewShows`) and is not drawn or hit-tested over a return to the main menu.
     With the mode Off `ViewShows` is always true: nothing here changes VR or `"pageThread": false`. No world freeze at
-    the main menu.
+    the main menu. **Fallout 4:** before 1.12.5.0 the carrier stayed closed at the main menu; that it composites there
+    in the UI pass is upstream's (1.11.1), still to be run on Fallout 4.
     **Loading-screen pages (1.10.0):** the engine presents loading screens from a thread of its own while the main thread
     loads; FrameWork skips such a frame (it never touches Ultralight) unless `PageThread::LoadingScreenDraws` lets it into
     `LoadingScreenFrame`: page thread on, `"loadingScreenPages"` not false, the Loading Menu open (`s_loadingMenuOpen`,
@@ -705,3 +733,26 @@ a PR that touches `src/`, `api/`, `gpu/`, `build.ps1` or the SDK.
     `CallMod` and an SEH guard that removes a faulting listener. A password field's value never leaves the page.
     `tools/a11y-test` checks the rules and the reader, on the page fiber and the page thread too; re-run it at
     every SDK bump.
+33. **The mod list opens only what opted in, and only as a hotkey would** (1.11.0, `src/MagelightLauncher.cpp`,
+    `src/LauncherCore.h`). The toggle key opens the list (a view of the host's own mod, `views/launcher`) only with
+    UI mode off, no dev page on the key and at least one listed view, through `DispatchViewAction`, so invariant 15
+    holds for it. A view is listed only by its own manifest or its own plugin's `SetViewLauncherEntry`
+    (`Api4::ListViewInLauncher`): never list a view by its hotkey or its mod, because a plugin that opens its page
+    with its own bookkeeping must not find it opened behind its back. A pick queues the view behind the list
+    (`kUIModeFlagQueue`) and releases the list, so the view's mod gets the `UIModeEntered` its hotkey would give it.
+    A view listed with an `open` callback is never entered by the host: the list lets go, and the callback runs on
+    the game thread from the host mod's `UIModeExited` (`Launcher::OnHostUIModeExited` ->
+    `Api4::RunLauncherOpen`, outside every lock, through `CallMod` and an SEH guard that removes a faulting row).
+    The page is shared by every listed mod: it gets cleaned
+    titles, and a pick carries only the list's number and an index, so the page cannot name a view to open; it
+    shows another mod's text with `textContent`, and its
+    `'__launcher'` / `'__launch'` messages are acted on only from the list's own view and on the game thread.
+    A script lists a view with `SetLauncherEntry`, under the script tier's own rule (`ScriptMayDrive`), and its
+    `open` is a ModEvent. The list's chords (`Magelight.json` `launcher.vrChord` / `padChord`, none by default, both
+    halves required) end in `Launcher::Toggle`, which opens the list only with UI mode off and closes only the
+    list: the VR one rides `VR::BindHostChord` (the bindings' key 0), the pad one is read in `GamepadSink`, which
+    keeps the chord's button from the game from that press to its release. Over the main menu the list is a
+    main-menu page and shows only views that are (`LauncherCore.h` `ListedHere`), since nothing else opens there.
+    `tools/launcher-test` checks the rules. **Fallout 4:** a script row's `open` is the external event
+    `Magelight_LauncherOpen` (`MagelightPapyrusFO4.cpp`), and no pad chord (`ListChordUsable` asks
+    `Game::HasGamepadLayer`).

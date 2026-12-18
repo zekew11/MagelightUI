@@ -839,6 +839,9 @@ namespace Magelight::Game
         }
     }
     bool PlayerInLoadedCell() { return false; }
+    // 0: no checked field. A nonzero answer would let ResolveMainThread move s_mainThreadId, and the task queue's own
+    // record (SetTaskMainThread, set once by MainFO4.cpp) must then move with it, or tasks run off the frame's thread.
+    std::uint32_t EngineMainThreadId() { return 0; }
     bool ReadPlayerSummary(PlayerSummary&) { return false; }
     bool FindMenu(std::string_view name, MenuInfo& out)
     {
@@ -1884,6 +1887,7 @@ namespace Magelight::Game
     // MenuCursor does not move under the mouse while a page holds it (the hide stops its menu), so the host's cursor
     // runs on raw deltas at this scale throughout; 1.0 was a little slow (the 2026-12-06 run): doubled.
     float DefaultCursorDeltaScale() { return 2.0f; }
+    bool CursorFollowsMouseUnderPage() { return false; }
 
     void SetCursorPosition(float x, float y)
     {
@@ -1963,7 +1967,7 @@ namespace Magelight::Game
         bool AnyKeyDown() noexcept
         {
             for (int vk = 0x08; vk <= 0xFE; ++vk) {
-                if (vk >= VK_LBUTTON && vk <= VK_XBUTTON2) continue;
+                if (vk >= VK_OEM_ATTN && vk <= VK_OEM_BACKTAB) continue;   // Japanese mode keys: one of a pair stays down
                 if (GetAsyncKeyState(vk) & 0x8000) return true;
             }
             return false;
@@ -1997,6 +2001,7 @@ namespace Magelight::Game
         {
             if (PollSkipped()) return;
             s_origKeyboardPoll(device, dt);
+            GameHost::OnUnmutedPoll();
         }
     }
 

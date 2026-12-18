@@ -32,6 +32,9 @@ The same script and functions, bound through F4SE, with these differences until 
       Debug.Notification("The page saved: " + strArg)
   EndFunction
   ```
+- **`Magelight_LauncherOpen`** (`SetLauncherEntry` with `openEvent`) is an external event like the others: the
+  callback takes `(string strArg, int view)`, and one registration in `OnInit` lasts, unlike the row's ModEvent note
+  below.
 - **Strings pass through the game's string pool, which ignores case.** An argument equal but for case to a
   string the game already holds arrives in that spelling (`"hello"` came in as `"Hello"`). Give JavaScript
   functions and listeners distinctive names, and pass case-sensitive data in a `Call`'s argument.
@@ -121,7 +124,7 @@ storage jar a plugin uses (see [Which mods a script can drive](#which-mods-a-scr
 | `DestroyView` `ShowView` `IsVisible` `ReloadView` | `IsVisible` works for any mod |
 | `RequestUIMode(view, pauseGame)` / `ReleaseUIMode(modId)` | one holder at a time; `false` + `GetLastError` when held. Escape leaves UI mode unless the page has taken Escape (`magelight.send('__escapecapture','1')`); the host's toggle key (PageUp unless `Magelight.json` sets `toggleKey`) always does |
 | `IsUIModeActive()` / `GetUIModeView()` | work for any mod |
-| `Call(view, functionName, argument)` | `window.functionName(argument)` on the page |
+| `Call(view, functionName, argument)` | Calls `window.functionName(argument)` when present, otherwise sends a channel message under the [page replay limits](SDK.md#the-page-contract-host-side) |
 | `Eval(view, script)` | raw JS, fire and forget; an exception it leaves uncaught is logged as `[view N InvokeJS/ERROR]` with its stack (1.5.0; earlier hosts dropped it) |
 | `EvalAsync(view, script, token)` | raw JS with the value back: `Magelight_JSResult` (`token\|result`) or `Magelight_JSError` (`token\|exception`) |
 | `BindHotkey(view, dxScancode, action)` | 1 toggle UI mode · 2 toggle UI mode paused · 3 toggle visible · 0 unbind. The host's toggle key (PageUp, 201) is refused. Avoid keys the game binds (F5 Quicksave, F9 Quickload), F12 (Steam's screenshot key) and keys other mods are likely to use: the press that opens a view also reaches the game |
@@ -134,6 +137,8 @@ storage jar a plugin uses (see [Which mods a script can drive](#which-mods-a-scr
 | `SetNetworkPolicy(modId, policy)` | 0.30.0. `"file"` (the default) or `"loopback"`, case-insensitive; `true` when applied. `"any"`, an unknown word or a plugin-owned mod returns `false`. See [Network](#network) |
 | `GetLastError(modId)` | why the mod's last failed host call failed (UI mode held, hotkey taken, …); works for any mod. The ownership refusals below are logged to `Magelight.log` only |
 | `LogMemoryUsage()` | 1.5.0. Writes Ultralight's memory figures and its full memory report to `Magelight.log` on the next frame, at most once every 10 s (a call sooner is dropped). Meant for the console: `cgf "Magelight.LogMemoryUsage"` |
+| `SetLauncherEntry(view, title, iconPath, pauseGame, openEvent)` | 1.11.0; guard with `GetVersion() >= 11100`. A row for the view in the host's mod list, the page the host's toggle key opens while no page is up (`MANIFEST.md`, "The mod list"), so the mod needs no key of its own. `title` `""` = the mod's display name. `iconPath` is a PNG or JPG up to 256 KB relative to the mod folder, as `SetCursor`'s image; `""` or a missing file = a drawn letter. A pick opens the view in UI mode as a `BindHotkey` key would, paused with `pauseGame`. With `openEvent` the host only closes the list and sends `Magelight_LauncherOpen`, and the script opens the view its own way. `false` for a `hud` or click-through view, a bad icon path, or a view the script may not drive. The row is kept until the view is destroyed or the game exits; register for the event again on every load, as for every ModEvent |
+| `ClearLauncherEntry(view)` | 1.11.0. Takes the view's row out of the mod list |
 | `PlaySound(view, name)` | a UI sound through the game's audio (0.29.0): `ok`/`click` `cancel` `prevnext` `focus`/`hover` `open` `close` `inactive`, any vanilla `UI*`/`ITM*` descriptor by EditorID (`UIJournalOpen`, `ITMGoldUpSD`, …), `none`, or `Plugin.esp\|0xFormID` of a SNDR; unknown = silent, logged once |
 
 ## Events (ModEvents)
@@ -142,8 +147,10 @@ Register with `RegisterForModEvent("Magelight_<Event>", "Handler")` in your per-
 delivers every ModEvent with four arguments, so declare all four:
 `Event Handler(string eventName, string strArg, float numArg, Form sender)`. `strArg` is your
 modId, or `modId|detail` when the event carries text (`ViewLoadFailed`, `FocusDenied` = the asking
-mod, `UIModeRefused` = reason, `UIModeEntered` = `switched` when you retargeted). `numArg` is the
-view id. `sender` is always None.
+mod, `UIModeRefused` = reason). `numArg` is the view id. `sender` is always None.
+`Magelight_UIModeEntered` is also sent, with no detail, when the mode moved to the view from another of
+your views. `RequestUIMode` on the view that already holds UI mode returns `true` and sends no
+`Magelight_UIModeEntered`; it only applies `pauseGame`.
 
 `Magelight_ViewDomReady` `Magelight_ViewLoadFailed` `Magelight_ViewReloaded` `Magelight_ViewDestroyed`
 `Magelight_UIModeEntered` `Magelight_UIModeExited` `Magelight_FocusDenied` `Magelight_DisplayResized`
@@ -152,6 +159,10 @@ view id. `sender` is always None.
 `Magelight_JS_<name>` (from `RegisterListener`) carries the page's payload in `strArg`, and
 `Magelight_JSResult` / `Magelight_JSError` (from `EvalAsync`) carry `token|value`; `numArg` is
 the view id for all of them.
+
+`Magelight_LauncherOpen` (1.11.0, from `SetLauncherEntry` with `openEvent`): the player picked the
+view's row in the mod list, and the list has closed. `strArg` is the modId, `numArg` the view id.
+Open the view then (`RequestUIMode`), or not at all.
 
 Events are global: every script hears every mod's events, so filter on the modId in `strArg`.
 Console messages are not forwarded; `Magelight.log` records a page's warnings and errors, and
@@ -219,8 +230,8 @@ Before 0.30.0 every page could reach loopback without asking.
   focus only its own key fires (to close), and not even that while it has shared the keyboard.
 - Pages are file-only unless the mod opts into loopback (see [Network](#network)).
 - `Magelight_ViewDomReady` fires again after every reload; re-send state from there.
-- A hidden view's page can take up to about a second longer after a load to reach DOM ready
-  (0.31.0: pages load one per frame, an opened view first). Showing a view loads it at once; `Call` and `Eval`
+- A hidden view can take longer than a second to reach DOM ready in a large batch.
+  Showing a view skips the queue. Calls to `Call` and `Eval`
   made before DOM ready are delivered after it. A manifest view with `"loadOnShow": true` loads
   only when first shown (there is no script call for it: a script's `CreateView` runs after the
   world loaded, too late to hold back the first load).

@@ -86,6 +86,7 @@ namespace Magelight::Game
     bool InputMenuOpen() { return false; }
     void RunHeldTasks() {}
     float DefaultCursorDeltaScale() { return 1.0f; }   // Skyrim's input menus pause: the pause count gates them
+    bool CursorFollowsMouseUnderPage() { return true; }
 
     bool GameIsPaused()
     {
@@ -109,6 +110,13 @@ namespace Magelight::Game
     {
         auto* pc = RE::PlayerCharacter::GetSingleton();
         return pc && pc->GetParentCell() && pc->Is3DLoaded();
+    }
+
+    // Main::threadID: 0x28 flat, 0x20 VR (VR's Main has one event-sink base fewer).
+    std::uint32_t EngineMainThreadId()
+    {
+        auto* main = RE::Main::GetSingleton();
+        return main ? REL::RelocateMember<std::uint32_t>(main, 0x28, 0x20) : 0;
     }
 
     bool ReadPlayerSummary(PlayerSummary& out)
@@ -484,7 +492,7 @@ namespace Magelight::Game
             } else {
                 s_freeCamCopyTaken.fetch_and(~taken);   // given back here
             }
-            const auto stored = rt.storedControls.underlying();
+            const auto stored = static_cast<ControlBits>(rt.storedControls.underlying());
             const bool intoCopy = stored != std::to_underlying(UEFlag::kInvalid) && stored != s_storedAtHold;
             cm->ToggleControls(static_cast<UEFlag>(taken), true, intoCopy);
         }
@@ -882,6 +890,7 @@ namespace Magelight::Game
                 return;
             }
             if (s_origKeyboardPoll) s_origKeyboardPoll(self, dt);
+            GameHost::OnUnmutedPoll();
         }
     }
 

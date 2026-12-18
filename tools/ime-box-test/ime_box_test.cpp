@@ -1,11 +1,11 @@
 // Where the page core's IME candidate box lands, in Ultralight's own WebKit (CPU renderer, no window, no game): loads
-// page.html, installs the page core's IME block (extract.cjs) behind a stub window.magelight, and for each case in
+// page.html, installs the page core's IME block (src/ImeScript.h) behind a stub window.magelight, and for each case in
 // cases.js composes the reading with the view's Editor, reads the anchor as the host does (the Editor's bounds of the
 // character src/ImeCore.h AnchorChar names), sends the '__ime' payload Ime::Payload builds, and
 // prints what the page measured (the box's place, and its text against the field's), writing scale*_case<N>.png. Every case runs at device scale 1 and 1.5. build.bat builds and
 // runs it; MG_PAGE_FIBER=1 runs it on the page fiber (../fiber-gc-test/FiberRun.h).
 //
-//   ime_box_test.exe <ultralight sdk dir> <tool dir> <bridge-ime.js> <out dir>
+//   ime_box_test.exe <ultralight sdk dir> <tool dir> <out dir>
 
 #include <AppCore/Platform.h>
 #include <Ultralight/Ultralight.h>
@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "ImeCore.h"
+#include "ImeScript.h"
 #include "../fiber-gc-test/FiberRun.h"
 
 using namespace ultralight;
@@ -187,17 +188,24 @@ static int RunAtScale(const std::string& tool, const std::string& bridge, const 
         surface->bitmap()->WritePNG((out + "/scale" + (scale == 1.0 ? "1" : "15") + "_case" + std::to_string(n) + ".png").c_str());
         ed->CancelComposition();
         Pump(2);
+        // The backdrop probe adopts a style sheet for one elementsFromPoint call: one left behind would keep every
+        // pointer-events:none layer of the page catching the mouse.
+        const std::string sheets = Eval(*view, "String(document.adoptedStyleSheets.length)", exc);
+        if (sheets != "0") {
+            ++failed;
+            std::printf("FAIL  scale %.1f case %d  %s adopted style sheet(s) left on the page\n", scale, n, sheets.c_str());
+        }
     }
     return failed;
 }
 
 static int ToolMain(int argc, char** argv)
 {
-    if (argc < 5) {
-        std::fprintf(stderr, "usage: ime_box_test <sdk dir> <tool dir> <bridge-ime.js> <out dir>\n");
+    if (argc < 4) {
+        std::fprintf(stderr, "usage: ime_box_test <sdk dir> <tool dir> <out dir>\n");
         return 2;
     }
-    const std::string sdk = argv[1], tool = argv[2], bridge = ReadFile(argv[3]), out = argv[4];
+    const std::string sdk = argv[1], tool = argv[2], bridge = Magelight::Ime::kPageScript, out = argv[3];
     Config config;
     Platform::instance().set_config(config);
     Platform::instance().set_font_loader(GetPlatformFontLoader());

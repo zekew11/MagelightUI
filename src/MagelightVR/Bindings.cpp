@@ -19,6 +19,9 @@ namespace Magelight::VR {
             void*         user = nullptr;
         };
         std::mutex s_bindMutex;
+        // No view has id 0: that key is the host's own chord (BindHostChord), which rides the views' tick, latch
+        // and capture rules.
+        constexpr ViewId kHostChord = 0;
         std::map<ViewId, VRBinding> s_bindings;
         // Global bind epoch: bumped under s_bindMutex on ANY (re)bind, unbind,
         // or capture arm/disarm. The dispatch loop re-latches EVERY view when
@@ -56,14 +59,54 @@ namespace Magelight::VR {
         constexpr std::uint32_t kEdgeCodes[] = { 2, 33, 1, 7, 32, 35 };
     }
 
-    bool ButtonHeld(const vr::VRControllerState_t& st, std::uint32_t button)
+    std::atomic<bool> s_gripAxisCounts[2] = { true, true };
+
+    bool GripAxisCounts(int hand, vr::TrackedDeviceIndex_t idx)
+    {
+        struct Cache {
+            vr::TrackedDeviceIndex_t idx = vr::k_unTrackedDeviceIndexInvalid;
+            VRGrip::AxisRule rule = VRGrip::AxisRule::Auto;
+            bool counts = true;
+            int  recheck = 0;   // calls until the type is asked again
+        };
+        static Cache s_cache[2];
+        if (hand < 0 || hand > 1 || !s_system) return true;
+        Cache& c = s_cache[hand];
+        // The property query is an IPC round-trip and its answer changes only with the controller; the three
+        // per-frame callers share one count.
+        if (c.idx == idx && c.rule == s_settings.gripAxis && c.recheck > 0) { --c.recheck; return c.counts; }
+        // Prop_ControllerType_String: newer than the IVRSystem_017 header the game's OpenVR is built for, and a
+        // runtime answers a property by its number whatever the header.
+        constexpr auto kPropControllerType = static_cast<vr::ETrackedDeviceProperty>(7000);
+        char type[128]{}, model[256]{};
+        vr::ETrackedPropertyError perr = vr::TrackedProp_Success;
+        s_system->GetStringTrackedDeviceProperty(idx, kPropControllerType, type, sizeof(type), &perr);
+        if (perr != vr::TrackedProp_Success) type[0] = '\0';
+        if (!type[0]) {
+            s_system->GetStringTrackedDeviceProperty(idx, vr::Prop_RenderModelName_String, model, sizeof(model), &perr);
+            if (perr != vr::TrackedProp_Success) model[0] = '\0';
+        }
+        // A read that named nothing keeps what this controller answered before.
+        const bool known = c.idx == idx && c.rule == s_settings.gripAxis;
+        const bool counts = (!type[0] && !model[0] && known) ? c.counts
+                                                             : VRGrip::AxisCounts(s_settings.gripAxis, type, model);
+        if (c.idx != idx || c.counts != counts)
+            SKSE::log::info("Magelight VR: hand {} controller type '{}'{}{}: the grip is its button{}",
+                hand, type, model[0] ? ", model " : "", model, counts ? " or its axis" : " only");
+        c.idx = idx; c.rule = s_settings.gripAxis; c.counts = counts; c.recheck = 270;
+        s_gripAxisCounts[hand].store(counts);
+        return counts;
+    }
+
+    bool ButtonHeld(const vr::VRControllerState_t& st, std::uint32_t button, bool gripAxisCounts)
     {
         if (button == 0) return true;   // no modifier required
-        if ((st.ulButtonPressed & vr::ButtonMaskFromId(static_cast<vr::EVRButtonId>(button))) != 0) return true;
-        // Analog fallbacks: trigger and grip report through their axes on
-        // Touch/Index even when the digital bit never sets.
+        const bool bit = (st.ulButtonPressed & vr::ButtonMaskFromId(static_cast<vr::EVRButtonId>(button))) != 0;
+        if (button == 2) return VRGrip::Held(bit, st.rAxis[2].x, gripAxisCounts);
+        if (bit) return true;
+        // Analog fallback: the trigger reports through its axis on Touch/Index even when the digital bit never
+        // sets.
         if (button == 33 && st.rAxis[1].x > 0.5f) return true;
-        if (button == 2  && st.rAxis[2].x > 0.5f) return true;
         return false;
     }
 
@@ -86,11 +129,13 @@ namespace Magelight::VR {
         }
         vr::VRControllerState_t st[2]{};
         bool have[2] = { false, false };
+        bool gripAxis[2] = { true, true };
         for (int hand = 0; hand < 2; ++hand) {
             const auto role = (hand == 1) ? vr::TrackedControllerRole_RightHand : vr::TrackedControllerRole_LeftHand;
             const vr::TrackedDeviceIndex_t idx = s_system->GetTrackedDeviceIndexForControllerRole(role);
             if (idx == vr::k_unTrackedDeviceIndexInvalid || idx >= vr::k_unMaxTrackedDeviceCount) continue;
             have[hand] = s_system->GetControllerState(idx, &st[hand], sizeof(st[hand]));
+            if (have[hand]) gripAxis[hand] = GripAxisCounts(hand, idx);
         }
         if (!have[0] && !have[1]) return;
 
@@ -105,7 +150,7 @@ namespace Magelight::VR {
                 if (!have[hand]) { s_edgeWasMask[hand] = 0; s_edgePending[hand] = 0; continue; }
                 std::uint32_t mask = 0;
                 for (std::size_t i = 0; i < std::size(kEdgeCodes); ++i)
-                    if (ButtonHeld(st[hand], kEdgeCodes[i])) mask |= (1u << i);
+                    if (ButtonHeld(st[hand], kEdgeCodes[i], gripAxis[hand])) mask |= (1u << i);
                 const std::uint32_t fresh = mask & ~s_edgeWasMask[hand];
                 s_edgeWasMask[hand] = mask;
 
@@ -155,7 +200,7 @@ namespace Magelight::VR {
                 if (!have[hand]) continue;
                 if (b.hand == 1 && hand != 0) continue;
                 if (b.hand == 2 && hand != 1) continue;
-                if (ButtonHeld(st[hand], b.button) && ButtonHeld(st[hand], b.modifier)) { down = true; break; }
+                if (ButtonHeld(st[hand], b.button, gripAxis[hand]) && ButtonHeld(st[hand], b.modifier, gripAxis[hand])) { down = true; break; }
             }
             bool& was = s_bindWas[view];
             auto& seenEpoch = s_bindWasEpoch[view];
@@ -223,6 +268,16 @@ namespace Magelight::VR {
         ++s_bindEpoch;
         MgLog::info("Magelight VR: view {} bound to controller button {} (modifier {}, hand {}) -> mod callback",
             view, button, modifier, static_cast<int>(hand));
+    }
+
+    void BindHostChord(std::uint32_t button, std::uint32_t modifier, std::uint8_t hand, HotkeyFn cb)
+    {
+        std::lock_guard<std::mutex> lk(s_bindMutex);
+        if (!button || !cb) { s_bindings.erase(kHostChord); ++s_bindEpoch; return; }
+        s_bindings[kHostChord] = VRBinding{ button, modifier, 0u, hand, cb, nullptr };
+        ++s_bindEpoch;
+        SKSE::log::info("Magelight VR: the host's chord is controller button {} (modifier {}, hand {})",
+            button, modifier, static_cast<int>(hand));
     }
 
     bool ViewBindsButton(ViewId view, std::uint32_t openvrButton)

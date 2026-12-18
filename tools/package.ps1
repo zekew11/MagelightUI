@@ -99,7 +99,8 @@ Get-ChildItem $runtime -File -Filter "*.esp" | Move-Item -Destination $ex
 
 # What the runtime zip must still hold once the tools are out of it.
 foreach ($must in @("F4SE\Plugins\Magelight\license\EULA.txt", "F4SE\Plugins\Magelight\views\keyboard\index.html",
-                    "F4SE\Plugins\Magelight\views\gate\index.html", "F4SE\Plugins\Magelight\resources\icudt67l.dat",
+                    "F4SE\Plugins\Magelight\views\gate\index.html", "F4SE\Plugins\Magelight\views\launcher\index.html",
+                    "F4SE\Plugins\Magelight\resources\icudt67l.dat",
                     "F4SE\Plugins\Magelight\MgWCore.dll", "Scripts\Magelight.pex", "Interface\magelightfocus.swf")) {
     if (-not (Test-Path (Join-Path $runtime $must))) { throw "runtime zip is missing $must - the stage is incomplete" }
 }

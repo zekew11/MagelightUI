@@ -10,7 +10,7 @@ endif()
 
 project(
     Magelight
-    VERSION 1.10.0.8
+    VERSION 1.12.5.0
     LANGUAGES CXX
 )
 
@@ -67,6 +67,8 @@ add_library(${PROJECT_NAME} SHARED
     src/MagelightApiExport.cpp
     src/MagelightApi4.cpp
     src/MagelightManifest.cpp
+    src/MagelightLauncher.cpp
+    src/MagelightFiles.cpp       # magelight.files: manifest readFolders
     src/MagelightSoundFO4.cpp    # host-played UI sounds
     src/MagelightDevWatch.cpp
     src/MagelightPapyrusFO4.cpp

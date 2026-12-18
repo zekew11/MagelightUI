@@ -24,6 +24,7 @@ namespace Magelight::VR
     void BindHotkeyCallback(ViewId, std::uint32_t, std::uint32_t, std::uint8_t, HotkeyFn, void*) {}
     void BindHotkey(ViewId, std::uint32_t, std::uint32_t, std::uint8_t, std::uint32_t) {}
     void UnbindView(ViewId) {}
+    void BindHostChord(std::uint32_t, std::uint32_t, std::uint8_t, HotkeyFn) {}
     bool ViewBindsButton(ViewId, std::uint32_t) { return false; }
     HeldButtons HeldButtonsNow() { return {}; }
     HeldButtons HeldButtonsPressedSince(std::uint64_t) { return {}; }

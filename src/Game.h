@@ -93,6 +93,10 @@ namespace Magelight::Game
     /// The player exists in a loaded cell with its 3D loaded: the world-ready fallback.
     bool PlayerInLoadedCell();
 
+    /// The thread the engine runs its main loop on, as the engine records it; 0 when unknown (Fallout 4: no checked
+    /// field yet, so the plugin's load thread stands; ResolveMainThread only logs the window's).
+    std::uint32_t EngineMainThreadId();
+
     /// The demo playground's page data. Game thread. False when there is no player yet.
     struct PlayerSummary
     {
@@ -232,6 +236,9 @@ namespace Magelight::Game
     /// Back-buffer pixels per raw mouse count for the host's own cursor before it has learned one from the engine's
     /// (Skyrim 1; Fallout 4, whose MenuCursor does not follow the mouse under a page, the speed players chose).
     float DefaultCursorDeltaScale();
+    /// The engine's menu cursor follows the mouse while a page holds it (Skyrim). False on Fallout 4: its menu is hidden
+    /// there, so the cursor only jumps (placed anew as a menu opens), and the host's scale is never learned there.
+    bool CursorFollowsMouseUnderPage();
     void SetCursorPosition(float x, float y);
 
     /// The engine's cursor show count (INT_MIN when unknown) and whether the mouse is read non-exclusively. Logs only.
@@ -346,4 +353,6 @@ namespace Magelight::GameHost
     void OnKeyDeviceRead(std::int32_t hr);
     void OnMutedKey(std::uint8_t scancode, bool down);
     void OnMutedPollEnd();
+    /// After every keyboard poll the mute did not skip (Input::KeyMessages: the window's key messages given back).
+    void OnUnmutedPoll();
 }

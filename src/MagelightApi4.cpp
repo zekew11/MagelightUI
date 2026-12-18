@@ -27,9 +27,12 @@
 #include "MagelightSound.h"
 #include "MagelightVR.h"
 #include "MagelightDevWatch.h"
+#include "MagelightFiles.h"
+#include "MagelightLauncher.h"
 #include "MagelightGameTask.h"
 #include "CxxThrowCore.h"
 #include "FocusShareCore.h"
+#include "LauncherCore.h"
 #include "HitTestCore.h"
 #include "PageRootCore.h"
 
@@ -62,6 +65,13 @@ namespace Magelight::Api4 {
         struct ViewRec {
             std::string name;
             std::string htmlPath;   // registry-owned storage behind GetViewInfo's pointers
+            // 1.11.0: the view's row in the mod list (SetViewLauncherEntry). title "" = the mod's display name.
+            bool listed = false;
+            bool listedPause = false;
+            std::string listedTitle;
+            std::string listedIcon;   // absolute path, UTF-8; "" = none
+            MAGELIGHT_API::LauncherOpenFn listedOpen = nullptr;   // null = the host opens the view
+            void* listedUser = nullptr;
         };
 
         struct Mod {
@@ -82,8 +92,10 @@ namespace Magelight::Api4 {
             // a manifest mod, cleared when a DLL adopts the manifest mod.
             bool scriptOwned = false;
             Magelight::NetLevel net = Magelight::NetLevel::File;   // NetworkPolicy, pushed to every view of the mod
+            bool netChosen = false;   // SetNetworkPolicy was called: a manifest that joins the mod later keeps it
             Magelight::CursorSet cursor;   // 0.31.0: the manifest's default cursor, pushed to every view of the mod
             std::vector<std::filesystem::path> pageRoots;   // 1.9.2 AddPageRoot, Normalize'd; served at `net`
+            std::vector<std::filesystem::path> readFolders;   // 1.12.0 manifest "readFolders", relative to Data
             std::map<ViewId, ViewRec> views;
             MAGELIGHT_API::AccessibilityFn a11yFn = nullptr;   // 1.10.0 SetAccessibilityListener
             void* a11yUser = nullptr;
@@ -434,6 +446,17 @@ namespace Magelight::Api4 {
             }
         }
 
+        bool CallGuardedOpen(MAGELIGHT_API::LauncherOpenFn fn, ViewId view, void* user, ModId id)
+        {
+            __try {
+                Magelight::CallMod("a mod list callback", view, [&] { fn(view, user); });
+                return true;
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                MgLog::error("Magelight[v4]: mod {} mod list callback raised an SEH exception - its row is removed", id);
+                return false;
+            }
+        }
+
         bool CallGuarded(EventFn fn, const EventData* ev, void* user, ModId id)
         {
             __try {
@@ -613,10 +636,11 @@ namespace Magelight::Api4 {
     static Result RegisterImpl(const char* modId, const char* displayName, std::uint32_t version,
                                std::uint32_t minHost, CallbackThread thread, EventFn onEvent, LogFn onLog,
                                void* user, const char* sessionName, Registrar by, const char* manifestDir,
-                               ModId* outMod)
+                               ModId* outMod, bool* outJoined = nullptr)
     {
         const bool manifest = (by == Registrar::Manifest);
         if (outMod) *outMod = 0;
+        if (outJoined) *outJoined = false;
         if (!outMod) return Result::InvalidArgument;
         if (!ValidSlug(modId)) {
             MgLog::warn("Magelight[v4]: RegisterMod refused — modId must be 1..{} chars of [A-Za-z0-9_.-] and a valid folder name (not dot-only, dot-terminated or a device name)",
@@ -656,6 +680,25 @@ namespace Magelight::Api4 {
                     if (by == Registrar::Plugin) recordJar = m.sessionName;
                     sink = SinkOf(m);
                     break;
+                }
+                // SKSE sends kDataLoaded in plugin load order, so a DLL whose name sorts before Magelight.dll can
+                // register its slug before the manifests are read: the manifest's views join that plugin's mod, as
+                // if the plugin had adopted them. The plugin's session and network choice stand, and its name and
+                // version unless it gave none (RegisterImpl stored the slug and 0).
+                if (manifest && !m.manifestOnly && !m.scriptOwned && m.manifestDir.empty()) {
+                    m.manifestDir = manifestDir ? manifestDir : "";
+                    if (m.displayName == m.modId && displayName && *displayName) m.displayName = displayName;
+                    if (!m.version) m.version = version;
+                    *outMod = m.id;
+                    if (outJoined) *outJoined = true;
+                    const std::string asked = ResolveSession(sessionName, modId);
+                    if (Lower(asked) != Lower(m.sessionName))
+                        MgLog::warn("Magelight[v4]: manifest of '{}' asks for session '{}'; its views use the plugin's "
+                                        "session '{}'", m.modId, asked.empty() ? "default" : asked,
+                                        m.sessionName.empty() ? "default" : m.sessionName);
+                    MgLog::info("Magelight[v4]: mod {} ('{}') was registered by a plugin before the manifests loaded; "
+                                    "the views of {} join it", m.id, m.modId, m.manifestDir);
+                    return Result::Ok;
                 }
                 // A script re-registering its own mod (every load) gets it back;
                 // a plugin's mod is refused to scripts (the Papyrus tier logs it).
@@ -729,10 +772,17 @@ namespace Magelight::Api4 {
 
     Result RegisterManifestMod(const char* modId, const char* displayName, std::uint32_t version,
                                std::uint32_t minHostVersion, const char* sessionName, const char* manifestDir,
-                               ModId* outMod)
+                               ModId* outMod, bool* outJoined)
     {
         return RegisterImpl(modId, displayName, version, minHostVersion, CallbackThread::GameThread,
-                            nullptr, nullptr, nullptr, sessionName, Registrar::Manifest, manifestDir, outMod);
+                            nullptr, nullptr, nullptr, sessionName, Registrar::Manifest, manifestDir, outMod, outJoined);
+    }
+
+    bool NetworkPolicyChosen(ModId mod)
+    {
+        std::lock_guard<std::mutex> lk(s_mutex);
+        const Mod* m = FindLocked(mod);
+        return m && m->netChosen;
     }
 
     Result RegisterModEx(const char* modId, const char* displayName, std::uint32_t version, CallbackThread thread,
@@ -1022,7 +1072,7 @@ namespace Magelight::Api4 {
             const bool wantPause = (flags & kUIModeFlagPause) != 0;
             if (switchTask) Magelight::SwitchUIModeView(view);
             Magelight::SetUIModePause(wantPause);
-            return Result::Ok;   // UIModeEntered (detail "switched") confirms a view change or a reclaim
+            return Result::Ok;   // UIModeEntered confirms a view change or a reclaim; a same-view re-request sends none
         }
         if (busy) {
             std::string requester;
@@ -1187,10 +1237,18 @@ namespace Magelight::Api4 {
         if (n == "networkdeny") return 1;   // network requests are refused unless the mod opted in
                                             // (SetNetworkPolicy; file-only by default since 0.30.0)
         if (n == "sessions") return 1;      // per-mod persistent Sessions (isolated storage)
-        if (n == "manifest") return 1;      // Data/Magelight/<ModId>/manifest.json mods
+        if (n == "manifest") return 1;      // Data/Magelight/<modId>/manifest.json mods
         if (n == "http") return 0;
         if (n == "vr") return Magelight::VR::IsLive() ? 1 : 0;   // the VR presenter is live (0.17.0)
         if (n == "hotkeys") return 1;       // BindHotkey registry (0.12.0)
+        // The mod list, manifest "launcher" (1.11.0): 0 when the player turned it off, or the toggle key with no
+        // chord set to open it instead.
+        if (n == "launcher") {
+            const bool chord = Magelight::ListChordUsable();   // first: it loads the settings the other two read
+            return Magelight::Launcher::Enabled() && (Magelight::GetToggleKey() != 0 || chord) ? 1 : 0;
+        }
+        // magelight.files over a manifest's "readFolders" (1.12.0): 0 when the player turned page reads off.
+        if (n == "readfolders") return Magelight::ReadFoldersUsable() ? 1 : 0;
         if (n == "ime") return Magelight::VR::IsLive() ? 0 : 1;   // the IME attaches to text fields (0.27.0); flat only, VR has its keyboards (1.5.0)
         if (n == "loopback") return 1;      // http(s)/ws(s) to localhost|127.0.0.1 at LoopbackOnly (0.28.0; opt-in since 0.30.0; a CSP since 0.31.5)
         if (n == "csp") return 1;           // the network policy is a Content-Security-Policy written into every page (0.31.5)
@@ -1313,18 +1371,158 @@ namespace Magelight::Api4 {
         return Result::Ok;
     }
 
-    // A hotkey must never OPEN over an engine menu, the console, or a text field the game owns; closing is always
-    // allowed (invariant 15). The host's toggle key asks it too.
-    bool EngineBlocksHotkey(ViewId view)
+    Result ListViewInLauncher(ViewId view, const char* title, const char* iconPath, bool pause,
+                              MAGELIGHT_API::LauncherOpenFn open, void* user)
     {
-        namespace Game = Magelight::Game;
-        // The main menu pauses the game and a main-menu page opens over it, but over nothing else: a second
-        // pause is another menu on top of it, or the load.
-        if (Game::GameIsPaused() && !(Magelight::ViewOpensAtMainMenu(view) && Game::PauseCount() <= 1)) return true;
-        if (Game::IsMenuOpen(Game::Menu::kConsole)) return true;
-        if (Game::InputMenuOpen()) return true;   // Fallout 4: the Pip-Boy, terminals (they do not pause)
-        return Game::TextEntryCount() > 0;
+        const ModId owner = OwnerOf(view);
+        if (!owner) return Result::InvalidView;
+        Magelight::ViewInfo info;
+        if (!Magelight::GetViewInfo(view, info)) return Fail(owner, Result::InvalidView, "launcher: the view is gone");
+        if (info.clickThrough || info.layer == static_cast<int>(Layer::Hud))
+            return Fail(owner, Result::Denied, "launcher: a Hud / click-through view cannot be listed (a listed view opens in UI mode)");
+        std::lock_guard<std::mutex> lk(s_mutex);
+        Mod* m = FindLocked(owner);
+        if (!m) return Result::InvalidView;
+        const auto it = m->views.find(view);
+        if (it == m->views.end()) return Result::InvalidView;
+        it->second.listed = true;
+        it->second.listedPause = pause;
+        it->second.listedTitle = title ? title : "";
+        it->second.listedIcon = iconPath ? iconPath : "";
+        it->second.listedOpen = open;
+        it->second.listedUser = user;
+        return Result::Ok;
     }
+
+    Result SetViewLauncherEntry(ViewId view, const MAGELIGHT_API::LauncherEntryDesc* desc)
+    {
+        const ModId owner = OwnerOf(view);
+        if (!owner) return Result::InvalidView;
+        if (!desc) {
+            std::lock_guard<std::mutex> lk(s_mutex);
+            Mod* m = FindLocked(owner);
+            if (!m) return Result::InvalidView;
+            const auto it = m->views.find(view);
+            if (it == m->views.end()) return Result::InvalidView;
+            it->second.listed = false;
+            it->second.listedOpen = nullptr;
+            it->second.listedUser = nullptr;
+            return Result::Ok;
+        }
+        if (desc->size < sizeof(MAGELIGHT_API::LauncherEntryDesc))
+            return Fail(owner, Result::InvalidArgument, "SetViewLauncherEntry: desc->size is smaller than LauncherEntryDesc");
+        if (desc->flags & ~MAGELIGHT_API::kLauncherFlagPause)
+            return Fail(owner, Result::InvalidArgument, "SetViewLauncherEntry: unknown flag");
+        const std::string icon = desc->iconPath ? desc->iconPath : "";
+        if (!icon.empty()) {
+            const bool absolute = icon.size() > 2 && icon[1] == ':' && (icon[2] == '\\' || icon[2] == '/');
+            if (!absolute)
+                return Fail(owner, Result::InvalidArgument, "SetViewLauncherEntry: iconPath must be an absolute path");
+            if (!Magelight::Launcher::IconKindOk(icon))
+                return Fail(owner, Result::InvalidArgument, "SetViewLauncherEntry: iconPath must be a .png or .jpg file");
+        }
+        return ListViewInLauncher(view, desc->title, icon.c_str(), (desc->flags & MAGELIGHT_API::kLauncherFlagPause) != 0,
+                                  desc->open, desc->user);
+    }
+
+    bool LauncherRowOf(ViewId view, LauncherRow& out)
+    {
+        std::lock_guard<std::mutex> lk(s_mutex);
+        const Mod* m = FindLocked(OwnerLocked(view));
+        if (!m) return false;
+        const auto it = m->views.find(view);
+        if (it == m->views.end() || !it->second.listed) return false;
+        const ViewRec& rec = it->second;
+        out = LauncherRow{ view, m->modId, rec.name, m->displayName, rec.listedTitle, rec.listedIcon, rec.listedPause,
+                           rec.listedOpen != nullptr };
+        return true;
+    }
+
+    bool RunLauncherOpen(ViewId view)
+    {
+        MAGELIGHT_API::LauncherOpenFn fn = nullptr;
+        void* user = nullptr;
+        ModId owner = 0;
+        std::shared_ptr<std::atomic<bool>> alive;
+        {
+            std::lock_guard<std::mutex> lk(s_mutex);
+            Mod* m = FindLocked(OwnerLocked(view));
+            if (!m) return false;
+            const auto it = m->views.find(view);
+            if (it == m->views.end() || !it->second.listed || !it->second.listedOpen) return false;
+            fn = it->second.listedOpen;
+            user = it->second.listedUser;
+            owner = m->id;
+            alive = m->alive;
+        }
+        if (!alive || !alive->load()) return false;
+        if (CallGuardedOpen(fn, view, user, owner)) return true;
+        std::lock_guard<std::mutex> lk(s_mutex);
+        if (Mod* m = FindLocked(owner)) {
+            if (const auto it = m->views.find(view); it != m->views.end()) {
+                it->second.listed = false;
+                it->second.listedOpen = nullptr;
+                it->second.listedUser = nullptr;
+            }
+        }
+        return false;
+    }
+
+    std::vector<LauncherRow> LauncherRows()
+    {
+        std::vector<LauncherRow> out;
+        std::lock_guard<std::mutex> lk(s_mutex);
+        for (const auto& [id, m] : s_mods) {
+            for (const auto& [view, rec] : m.views) {
+                if (!rec.listed) continue;
+                out.push_back(LauncherRow{ view, m.modId, rec.name, m.displayName, rec.listedTitle, rec.listedIcon,
+                                           rec.listedPause, rec.listedOpen != nullptr });
+            }
+        }
+        return out;
+    }
+
+    std::string ModIdOfView(ViewId view)
+    {
+        std::lock_guard<std::mutex> lk(s_mutex);
+        const Mod* m = FindLocked(OwnerLocked(view));
+        return m ? m->modId : std::string();
+    }
+
+    void SetReadFolders(ModId mod, std::vector<std::filesystem::path> folders)
+    {
+        std::lock_guard<std::mutex> lk(s_mutex);
+        if (Mod* m = FindLocked(mod)) m->readFolders = std::move(folders);
+    }
+
+    bool ReadFoldersOfView(ViewId view, std::string& modId, std::vector<std::filesystem::path>& folders)
+    {
+        std::lock_guard<std::mutex> lk(s_mutex);
+        const Mod* m = FindLocked(OwnerLocked(view));
+        if (!m || m->readFolders.empty()) return false;
+        modId = m->modId;
+        folders = m->readFolders;
+        return true;
+    }
+
+    namespace {
+        // A hotkey must never OPEN over an engine menu, the console, or a
+        // text field the game owns; closing is always allowed.
+        // holdsUIMode: asked for a view that takes UI mode over from the one holding it, whose own text entry is the
+        // count's.
+        bool EngineBlocksHotkey(ViewId view, bool holdsUIMode = false)
+        {
+            namespace Game = Magelight::Game;
+            // The main menu pauses the game and a main-menu page opens over it, but over nothing else: a second
+            // pause is another menu on top of it, or the load.
+            if (Game::GameIsPaused() && !(Magelight::ViewOpensAtMainMenu(view) && Game::PauseCount() <= 1)) return true;
+            if (Game::IsMenuOpen(Game::Menu::kConsole)) return true;
+            if (Game::InputMenuOpen()) return true;   // Fallout 4: the Pip-Boy, terminals (they do not pause)
+            return !holdsUIMode && Game::TextEntryCount() > 0;
+        }
+    }
+
+    bool HotkeyOpenBlocked(ViewId view, bool holdsUIMode) { return EngineBlocksHotkey(view, holdsUIMode); }
 
     std::string ViewLabel(ViewId view)
     {
@@ -1364,7 +1562,8 @@ namespace Magelight::Api4 {
                                         "cursorTint", "rebuildScale", "keyboardTheme", "prepaint", "uiModeCancel",
                                         "hostThemeReply", "tooltips", "scriptErrors", "pageVisibility",
                                         "keyboardCode", "auxButtons", "imeCandidates", "gamepad", "pageThread", "vrGaze", "mainMenu",
-                                        "polledKeys", "focusShare", "hitTest", "pageRoot", "loadingScreen", "a11y", "uiModeView" };
+                                        "polledKeys", "focusShare", "hitTest", "pageRoot", "loadingScreen", "a11y", "uiModeView",
+                                        "launcher", "readFolders" };
         std::string out = "{";
         bool first = true;
         for (const char* n : kNames) {
@@ -1574,6 +1773,7 @@ namespace Magelight::Api4 {
             if (!m) return Result::InvalidMod;
             changed = (m->net != level);
             m->net = level;
+            m->netChosen = true;
             name = m->modId;
             for (const auto& [id, rec] : m->views) views.push_back(id);
         }
@@ -2186,8 +2386,8 @@ namespace Magelight::Api4 {
 
     std::uint32_t HostVersionNumber() { return kHostVersionNumber; }
 
-    // ── Dogfood: the host's own probe view rides the v4 path ─────────────────
-    static void HostProbeEvent(const EventData* ev, void*)
+    // ── The host's own views (the probe page, the mod list) ride the v4 path ─
+    static void HostViewEvent(const EventData* ev, void*)
     {
         const char* name = "?";
         switch (ev->type) {
@@ -2196,7 +2396,7 @@ namespace Magelight::Api4 {
         case Event::ViewReloaded: name = "ViewReloaded"; break;
         case Event::ViewDestroyed: name = "ViewDestroyed"; break;
         case Event::UIModeEntered: name = "UIModeEntered"; break;
-        case Event::UIModeExited: name = "UIModeExited"; break;
+        case Event::UIModeExited: name = "UIModeExited"; Magelight::Launcher::OnHostUIModeExited(ev->view); break;
         case Event::FocusDenied: name = "FocusDenied"; break;
         case Event::DisplayResized: name = "DisplayResized"; break;
         case Event::ConsoleMessage: return;   // already logged by the host
@@ -2204,12 +2404,12 @@ namespace Magelight::Api4 {
         case Event::HostShutdown: name = "HostShutdown"; break;
         case Event::UIModeRefused: name = "UIModeRefused"; break;
         }
-        MgLog::info("Magelight[v4]: host probe event {} (view {}, {}x{}{}{})",
+        MgLog::info("Magelight[v4]: host view event {} (view {}, {}x{}{}{})",
             name, ev->view, ev->x, ev->y, ev->detail && *ev->detail ? " — " : "",
             ev->detail ? ev->detail : "");
     }
 
-    ViewId CreateHostProbeView(const char* htmlPath, int x, int y, int w, int h)
+    ModId HostMod()
     {
         static ModId s_hostMod = 0;
         if (!s_hostMod) {
@@ -2220,9 +2420,16 @@ namespace Magelight::Api4 {
             md.modVersion = kHostVersionNumber;
             md.minHostVersion = kHostVersionNumber;
             md.callbackThread = CallbackThread::GameThread;
-            md.onEvent = &HostProbeEvent;
-            if (RegisterMod(&md, &s_hostMod) != Result::Ok) return 0;
+            md.onEvent = &HostViewEvent;
+            if (RegisterMod(&md, &s_hostMod) != Result::Ok) s_hostMod = 0;
         }
+        return s_hostMod;
+    }
+
+    ViewId CreateHostProbeView(const char* htmlPath, int x, int y, int w, int h)
+    {
+        const ModId host = HostMod();
+        if (!host) return 0;
         ViewDesc vd{};
         vd.size = sizeof(ViewDesc);
         vd.name = "probe";
@@ -2231,8 +2438,8 @@ namespace Magelight::Api4 {
         vd.x = x; vd.y = y; vd.w = w; vd.h = h;
         vd.layer = Layer::Panel;
         ViewId id = 0;
-        if (CreateViewEx(s_hostMod, &vd, &id) != Result::Ok) {
-            MgLog::warn("Magelight[v4]: host probe view failed — {}", LastErrorText(s_hostMod));
+        if (CreateViewEx(host, &vd, &id) != Result::Ok) {
+            MgLog::warn("Magelight[v4]: host probe view failed — {}", LastErrorText(host));
             return 0;
         }
         return id;
