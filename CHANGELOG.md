@@ -79,7 +79,7 @@ The **"added in"** column is the version to put in `minHost` (manifest) /
 | 0.11.0 | — | Sessions / manifest docs |
 | 0.10.0 | — | API v4 (`MagelightApi4`): per-mod registration, texture images, UI mode, events |
 
-## 1.12.5.1-fo4 - Unreleased: the first alpha (the `fo4-port` branch)
+## 1.12.5.1-fo4 - 2026-12-20: the first alpha (the `fo4-port` branch)
 
 The first public build of Magelight-FO4: everything in the 1.12.5.0 and 1.10.0.x entries below, which were
 development builds only. An alpha:

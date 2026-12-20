@@ -13,10 +13,21 @@ contents are deployed to all three instances (each `Magelight.json` kept: keys s
 AE run of 1.12.5.0 that morning (10:53-12:29, 1.5 h): 21 UI-mode cycles, a load, memory flat, no fault; the only
 warning the loading thread's skipped frame. Log: scratchpad `Magelight-before-alpha.log`.
 
-Still to do for the alpha:
-1. NG and OG play runs of 1.12.5.1 (the user plays, Claude reads the log; copy it between runs).
-2. Then date the CHANGELOG entry, commit, fast-forward `fo4-port` to this branch (local; push only when asked).
-3. The user publishes: the Nexus page titled Magelight-FO4, the runtime zip only (never the `-pdb` zip), requirements
+NG run of 1.12.5.1 (14:03-14:10, F4SE 0.7.2): clean. Heap resolved, 30 natives, DispatchMethodCall at 0x2E; the
+script demo's ViewDomReady, mlDemoSend, UIModeExited and JSResult each dispatched to its script; UI mode on and off;
+Pip-Boy, container, a quick load, quit to the main menu and a load. The only warning the loading thread's skipped
+frame. The demo page's first load cost the page thread one 179 ms frame and the game thread one 28 ms present (first
+replay), then about 0.3 ms. Log: scratchpad `Magelight-ng-1.12.5.1.log`.
+
+OG run of 1.12.5.1 (14:11-14:14, F4SE 0.6.23, Buffout 4 1.28.6): clean, the same checks as NG. Allocate and
+Deallocate called through Buffout 4's hooks, the heap resolved; the four script events dispatched; the only warning
+the loading thread's skipped frame. The demo page's first load cost the page thread one 239 ms frame (the game thread
+under 18 ms). Log: scratchpad `Magelight-og-1.12.5.1.log`.
+
+**The alpha gate passed (2026-12-20):** the CHANGELOG entry is dated and `fo4-port` is fast-forwarded to it (local).
+The zips in `dist\` are the release (the changelog date is not in them). Left:
+1. Push `fo4-port` to `origin` when the user asks (`git remote -v` first).
+2. The user publishes: the Nexus page titled Magelight-FO4, the runtime zip only (never the `-pdb` zip), requirements
    per runtime as README lists them.
 
 ## Now: upstream 1.12.5 merged (branch `fo4-merge-1.12.5`, 2026-12-17)
