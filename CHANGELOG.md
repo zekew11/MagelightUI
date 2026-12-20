@@ -79,7 +79,22 @@ The **"added in"** column is the version to put in `minHost` (manifest) /
 | 0.11.0 | — | Sessions / manifest docs |
 | 0.10.0 | — | API v4 (`MagelightApi4`): per-mod registration, texture images, UI mode, events |
 
-## 1.12.5.0-fo4 - Unreleased (the `fo4-port` branch)
+## 1.12.5.1-fo4 - Unreleased: the first alpha (the `fo4-port` branch)
+
+The first public build of Magelight-FO4: everything in the 1.12.5.0 and 1.10.0.x entries below, which were
+development builds only. An alpha:
+
+- **Keyboard and mouse only.** The gamepad layer is not ported: a page cannot be driven with a controller, and
+  `QueryCapability("gamepad")` is 0. A controller still plays the game while no page holds UI mode.
+- **Run on one PC**, on Anniversary 1.11.240, Next-Gen 1.10.984 and Old-Gen 1.10.163. ENB, ReShade, upscalers,
+  frame generation and overlays are untested (docs/TROUBLESHOOTING.md lists what the log says for each), and no
+  session longer than about an hour has been run.
+- No Fallout 4 VR.
+
+Reports are most useful with `Documents\My Games\Fallout4\F4SE\Magelight.log` attached, copied before the game
+starts again.
+
+## 1.12.5.0-fo4 - Not released (the `fo4-port` branch)
 
 Upstream 1.12.5 merged into the Fallout 4 build (from 1.10.0): the mod list (1.11.0), read folders (1.12.0), the
 drawn cursor's scale, and the page thread's replay limits, paced hidden loads and diagnostics (1.12.1-1.12.5). The
@@ -99,7 +114,7 @@ upstream entries below say what each does; on Fallout 4:
 - The main-thread check (1.11.1) has no engine field to ask on Fallout 4: it keeps the thread F4SE loaded the plugin
   on, and logs the game window's thread beside it.
 
-## 1.10.0.0-fo4 - Unreleased (the `fo4-port` branch)
+## 1.10.0.0-fo4 - Not released (the `fo4-port` branch)
 
 The first Fallout 4 build: upstream 1.10.0 as an F4SE plugin for Fallout 4 Anniversary 1.11.240, Next-Gen 1.10.984
 and Old-Gen 1.10.163 (one DLL for all three, from 1.10.0.4), flat only. Its

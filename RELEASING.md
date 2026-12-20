@@ -5,10 +5,11 @@ scripted fails loudly rather than shipping a bad zip.
 
 ## 0. Before every release: the license basis
 
-**Fallout 4 (the `fo4-port` branch):** no release until PortingPlan.md D5 is confirmed in writing: that a
-Fallout 4 build may ship the renamed Ultralight runtime on the terms below. The zips' layout is `F4SE\` where this
-file says `SKSE\`, the smoke test is the Fallout 4 run in Handoff.md, and the gamepad layer (Phase 5) and the soak
-(Phase 9) are still open. Versions are four numbers (D6): CMake's `1.10.0.0` is upstream 1.10.0's first Fallout 4
+**Fallout 4 (the `fo4-port` branch):** PortingPlan.md D5 was confirmed in writing on 2026-12-20: a Fallout 4
+build may ship the renamed Ultralight runtime on the terms below; keep that permission with the release records.
+The zips' layout is `F4SE\` where this file says `SKSE\`, and the smoke test is a short play run on each runtime
+(AE, NG, OG), its log read for faults and warnings. Releases are alphas while the gamepad layer (Phase 5) and the
+long soak (Phase 9) are open: keyboard and mouse only, said so on the Nexus page. Versions are four numbers (D6): CMake's `1.10.0.0` is upstream 1.10.0's first Fallout 4
 build, packaged with `tools\package.ps1 -Version 1.10.0.0` into `Magelight-FO4-<ver>.zip` (and its `-DevTools`,
 `-Examples` and `-pdb` zips); the fourth number counts Fallout 4 builds on that base, and the packed host version
 (`hostVersionNumber`, `minHost`) is the first three's. The mod's name is **Magelight-FO4** wherever a player sees it:

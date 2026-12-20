@@ -44,7 +44,7 @@ confirmed against the game. Phase 0 exists to confirm or correct them before any
 | D2 | Which CommonLibF4 fork | **Decided: `alandtse/CommonLibF4` (MIT), patched in its overlay port; fork at the end** (sections 2.1, 2.2). Pin an alandtse commit as an overlay port (as is done today) with two small patches: an exact-match ID check on flat, and AE classified as its own runtime. Magelight's own addresses (AE IDs, and NG IDs where known) live in the game seam (`src/GameFO4.cpp`, Phase 1.4), not in the library. Fork alandtse only at the end, when D1's backwards compatibility or upstreaming makes it worth it: the seam's IDs move into the library classes then. Pinning libxse is ruled out: its REL layer is GPL. The rule stays **MIT** at the pinned commit (as `ports/commonlibsse-ng/portfile.cmake` applies: no GPL code goes into the plugin), with VS 2026 + vcpkg builds. |
 | D3 | Fallout 4 VR | **Deferred until the flat plugin is complete.** Keep the VR sources in the tree but out of the build, so upstream VR fixes still merge. |
 | D4 | Repository strategy | **Decided (as recommended).** Convert in place on this branch (Fallout 4 only), and move engine calls behind a thin seam (`src/Game*.cpp/.h`, Phase 1.4). Then `Magelight.cpp` changes little compared with upstream, and upstream fixes to the game-agnostic logic keep merging. No single binary for both games: there are 580 `RE::` uses in `Magelight.cpp` alone, and the two engines' rules would interleave. |
-| D5 | **Ultralight licence / DLL rename permission** | **In progress; not expected to be an issue.** We are in contact with Severause. `build.ps1` says the written permission from Ultralight to rename and patch its DLLs is *the author's* (Severause's), and that other mods must not rename them. Confirm in writing that a Fallout 4 build may use the renamed runtime under the Free licence terms before anything is published. Development builds are not affected. |
+| D5 | **Ultralight licence / DLL rename permission** | **Confirmed in writing (the user, 2026-12-20)**: a Fallout 4 build may ship the renamed runtime under the Free licence terms; the permission is kept with the release records. Before that: we were in contact with Severause. `build.ps1` says the written permission from Ultralight to rename and patch its DLLs is *the author's* (Severause's), and that other mods must not rename them. Confirm in writing that a Fallout 4 build may use the renamed runtime under the Free licence terms before anything is published. Development builds are not affected. |
 | D6 | Product identity and version | **Decided.** Keep `Magelight.dll`, `Magelight_RequestApi`, and the manifest folder `Data/Magelight/<ModId>/`. The version line starts at **`1.10.0.0-fo4`**. The first three numbers are the upstream Magelight version the build is based on. The fourth counts Fallout 4 builds on that base (`1.10.0.1-fo4`, `1.10.0.2-fo4`, …). Merging a new upstream Magelight version moves the first three to match it and resets the fourth to 0. CMake's `project(... VERSION a.b.c.d)` carries all four numbers, and `-fo4` marks the CHANGELOG's headings. The mod's name for players is **Magelight-FO4** (decided 2026-12-06): the zips are `Magelight-FO4-<ver>.zip` (`tools/package.ps1`'s default on this branch), and the Nexus page and the installed mod carry it. Say so in CHANGELOG. |
 | D7 | How Papyrus receives host events | **Decided 2026-12-06:** F4SE's external events. A script calls `RegisterForExternalEvent("Magelight_<Event>", "Callback")`; the host walks `GetExternalEventRegistrations` and calls each callback with `DispatchMethodCall`, giving `(string strArg, int view)`. The spike `spikes/fo4/d7-events` passed on AE (`docs/FO4_RESEARCH.md` D7). The registrations live in F4SE's cosave. |
 
@@ -357,7 +357,7 @@ a log line.
 - `docs/*`, `README.md`, `CONTRIBUTING.md`, `RELEASING.md`, `api/MagelightUI_API.h` comments, the `packages/`
   wording, and CHANGELOG.
 - Run `/code-review` over the branch. `tools/check_abi.py` must pass with no ABI change.
-- Release only after D5 is confirmed in writing.
+- Release only after D5 is confirmed in writing (confirmed 2026-12-20).
 
 ### Phase 10b: backwards compatibility (D1) — done 2026-12-06 (Handoff.md Phase 10b / 10c)
 - Fork `alandtse/CommonLibF4` (section 2.2, item 5): the AE ID slot, the seam's IDs moved into the library classes,
@@ -405,7 +405,7 @@ a log line.
 5. **Several runtimes.** AE is first (D1), but AE point releases, and later Next-Gen/Old-Gen, differ in addresses
    and sometimes layouts. Each hook needs a byte check, as `InstallEngineEndHook` does today, so that a mismatch turns a feature off rather than
    crashing.
-6. **Licence / permission.** D5 (in progress, not expected to block) must be confirmed in writing before release.
+6. **Licence / permission.** D5 was confirmed in writing on 2026-12-20.
    D2: the main CommonLibF4 line (libxse) is GPL, including its REL layer since May 2025, so we extend the MIT
    `alandtse/CommonLibF4` with AE ourselves (sections 2.1, 2.2). No ID or layout may be copied from a GPL fork.
 7. **Upstream drift.** The Skyrim repo keeps moving. The seam (1.4) keeps merges cheap. Merge upstream `main` at
