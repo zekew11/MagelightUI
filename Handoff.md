@@ -25,9 +25,9 @@ the loading thread's skipped frame. The demo page's first load cost the page thr
 under 18 ms). Log: scratchpad `Magelight-og-1.12.5.1.log`.
 
 **The alpha gate passed (2026-12-20):** the CHANGELOG entry is dated and `fo4-port` is fast-forwarded to it (local).
-The zips in `dist\` are the release (the changelog date is not in them). Left:
-1. Push `fo4-port` to `origin` when the user asks (`git remote -v` first).
-2. The user publishes: the Nexus page titled Magelight-FO4, the runtime zip only (never the `-pdb` zip), requirements
+The zips in `dist\` are the release (the changelog date is not in them). `fo4-port` was pushed to `origin` (the
+user's fork, zekew11/MagelightUI) at the user's ask on 2026-12-20, up to `8fe03ee`; nothing went to `upstream`. Left:
+1. The user publishes: the Nexus page titled Magelight-FO4, the runtime zip only (never the `-pdb` zip), requirements
    per runtime as README lists them.
 
 ## Now: upstream 1.12.5 merged (branch `fo4-merge-1.12.5`, 2026-12-17)
