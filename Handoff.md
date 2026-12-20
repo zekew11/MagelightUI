@@ -1,4 +1,23 @@
-# Handoff: Fallout 4 port, updated 2026-12-17
+# Handoff: Fallout 4 port, updated 2026-12-20
+
+## Now: the first alpha, 1.12.5.1 (2026-12-20)
+
+Decided by the user (2026-12-20): **D5 is confirmed in writing** (keep the permission with the release records); the
+alpha ships **keyboard and mouse only** (Phase 5 stays deferred); the version is **1.12.5.1**, no suffix ("alpha" in
+the changelog and on the Nexus page); the gate before calling it packaged is **one play run each on NG and OG**.
+
+Done: `45398f7` (version, CHANGELOG's 1.12.5.1 entry, README, RELEASING, PortingPlan D5, TROUBLESHOOTING's log line);
+`npm ci && npm run build`, `build.ps1 -Clean -Examples` (`package-lock.json` reverted), `tools\package.ps1 -Version
+1.12.5.1`: all stage checks passed, `dist\Magelight-FO4-1.12.5.1{,-DevTools,-Examples,-pdb}.zip`. The runtime zip's
+contents are deployed to all three instances (each `Magelight.json` kept: keys still unbound).
+AE run of 1.12.5.0 that morning (10:53-12:29, 1.5 h): 21 UI-mode cycles, a load, memory flat, no fault; the only
+warning the loading thread's skipped frame. Log: scratchpad `Magelight-before-alpha.log`.
+
+Still to do for the alpha:
+1. NG and OG play runs of 1.12.5.1 (the user plays, Claude reads the log; copy it between runs).
+2. Then date the CHANGELOG entry, commit, fast-forward `fo4-port` to this branch (local; push only when asked).
+3. The user publishes: the Nexus page titled Magelight-FO4, the runtime zip only (never the `-pdb` zip), requirements
+   per runtime as README lists them.
 
 ## Now: upstream 1.12.5 merged (branch `fo4-merge-1.12.5`, 2026-12-17)
 
