@@ -10,12 +10,15 @@ never given its type back, so each one cost a slot of the game's 30 pooled butto
 
 Fixed in 1.12.5.2: `src/EventPoolCore.h` (events are marked, never unlinked, and get their type back at the next
 batch), `tools/eventpool-test` (a model of the pool; the two old ways fail in it, 10000 closes pass). Built,
-check_stage passed, deployed to all three instances (settings kept, keys still unbound). **Not run in game yet.**
+check_stage passed, deployed to all three instances (settings kept, keys still unbound).
+
+**AE run of 1.12.5.2 (18:54-19:22, FO4Net): the fix holds.** 84 closed pages (the old build died by the 32nd to 34th)
+and more than 124 events taken out and given back, over four times the pool; the Pip-Boy, a terminal, VATS and, after
+some 80 closes, the console still opened. No error or fault. Warnings: the loading thread's skipped frame, and one 1.5 s
+gap without a frame at 19:08:15 with no page in UI mode. Log: scratchpad `Magelight-ae-1.12.5.2.log`.
 
 Next:
-1. The user plays on AE: open and close FO4Net's box more than 40 times (F1, then Escape or F1), then move, click and
-   open the console. The log should have `input - N event(s) taken out so far` with N of 31 or more; N below that
-   means the run did not reach the point where the old build failed.
+1. Done: the AE run above.
 2. The same, shorter, on NG and OG (their code could not be read: encrypted on disk).
 3. Then date the CHANGELOG entry, `build.ps1 -Clean -Examples`, `tools\package.ps1 -Version 1.12.5.2`: `dist\` still
    holds 1.12.5.1, which must not be published (or is to be replaced, if it was).
