@@ -79,6 +79,13 @@ The **"added in"** column is the version to put in `minHost` (manifest) /
 | 0.11.0 | — | Sessions / manifest docs |
 | 0.10.0 | — | API v4 (`MagelightApi4`): per-mod registration, texture images, UI mode, events |
 
+## 1.12.5.2-fo4 - Not released (the `fo4-port` branch)
+
+- **Fixed: the game stopped taking keys after many pages had been opened and closed in one session** (about 30): no
+  movement, no console, no mouse buttons, while mouse look worked and pages still took typing. The key that closes a
+  page is kept from the game, and each time that used up one of the game's 30 button events for good. Only restarting
+  the game brought the keys back. Every Fallout 4 build before this one has it.
+
 ## 1.12.5.1-fo4 - 2026-12-20: the first alpha (the `fo4-port` branch)
 
 The first public build of Magelight-FO4: everything in the 1.12.5.0 and 1.10.0.x entries below, which were

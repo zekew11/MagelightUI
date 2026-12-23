@@ -1,0 +1,63 @@
+#pragma once
+
+// Fallout 4's input events live in fixed pools (30 ButtonEvents), read from AE 1.11.240 (docs/FO4_RESEARCH.md 0.3d).
+// The adder (id 2268423) takes a slot never used yet, then, once all are used, the oldest event of its own type in the
+// queue's list. It writes every field but the type, which only the pool's constructor sets. So an event taken out of a
+// frame's input is only lent: typed kNone and never given its type back, or unlinked from the list, its slot is lost
+// for good, and with all 30 lost no key or mouse button reaches the game again (the 2026-12-22 run, after some 30
+// closed pages). An event is therefore marked, never unlinked, and gets its type back at the first batch that no
+// longer holds it.
+// Raw addresses, no engine headers; the caller guards the reads (SEH). One input dispatch at a time.
+
+#include <cstddef>
+#include <cstdint>
+
+namespace Magelight::EventPool
+{
+    inline constexpr std::size_t kType = 0x10, kNext = 0x18, kTime = 0x20;   // InputEvent
+    inline constexpr std::uint32_t kNone = 7;                                 // INPUT_EVENT_TYPE::kNone: no handler acts on it
+
+    inline std::uint32_t& U32(std::uintptr_t ev, std::size_t off) { return *reinterpret_cast<std::uint32_t*>(ev + off); }
+
+    class Ledger
+    {
+    public:
+        // Marks an event of the batch being dispatched as none. False when the ledger is full: the event is left as it is.
+        bool Take(std::uintptr_t ev)
+        {
+            const std::uint32_t type = U32(ev, kType);
+            if (type == kNone) return true;   // taken out already
+            if (count_ == kCapacity) return false;
+            lent_[count_++] = { ev, type };
+            U32(ev, kType) = kNone;
+            return true;
+        }
+
+        // At the start of a batch, `head` its first event (0: none). The queue's count (+0x20) only rises, so an event
+        // from before the head has been through every receiver. One of the batch itself stays marked: the main menu
+        // dispatches one batch twice (0.3b). Returns how many got their type back.
+        int GiveBack(std::uintptr_t head)
+        {
+            int kept = 0, given = 0;
+            for (int i = 0; i < count_; ++i) {
+                const Lent l = lent_[i];
+                if (head && static_cast<std::int32_t>(U32(l.ev, kTime) - U32(head, kTime)) >= 0) {
+                    lent_[kept++] = l;
+                    continue;
+                }
+                if (U32(l.ev, kType) == kNone) U32(l.ev, kType) = l.type;
+                ++given;
+            }
+            count_ = kept;
+            return given;
+        }
+
+        int Count() const { return count_; }
+
+    private:
+        static constexpr int kCapacity = 64;
+        struct Lent { std::uintptr_t ev; std::uint32_t type; };
+        Lent lent_[kCapacity]{};
+        int count_ = 0;
+    };
+}

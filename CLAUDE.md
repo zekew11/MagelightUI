@@ -40,6 +40,7 @@ src/GamepadScript.h         the page core's gamepad helper, window.magelight.gam
 src/PageThreadCore.h        the page thread's rules (1.7.0): when it may run (Decide), the handoff of page frames to the game thread, OwnedMutex (a faulting page thread gives back its locks)
 src/CursorScaleCore.h       the drawn cursor while a game menu stops the game's own: the learned pixels per mouse count, the takeover, what a page taking the mouse forgets, Magelight.json "cursorScale" (std only)
 src/LowMemoryCore.h         the low-memory guard's rules (1.8.0): what a page needs to open, the guard's floor and hysteresis, the page files' growth, the setting's clamp; the clock a hibernate budget runs from (1.10.0: a view never shown counts from `MlView::paintableAt` unless it prepaints, one such release per frame in `HibernateIdleViews`)
+src/EventPoolCore.h         Fallout 4: input events taken out of the game's fixed pool and given back (invariant 17; std only)
 src/FocusShareCore.h        focus sharing's rules (1.9.0): which view a press moves the keyboard to, when it goes back
 src/HitTestCore.h           content hit testing's rules (1.9.2): which view under the pointer takes it, which pages are asked, the cursor's rule, the page function
 src/PageRootCore.h          page roots (1.9.2): the file system's containment test, the folders AddPageRoot takes, which root a page reads from
@@ -95,6 +96,7 @@ tools/cursorscale-test/     src/CursorScaleCore.h's learning, takeover and re-en
 tools/vrgrip-test/          src/VRGripCore.h's rule for when a VR controller's grip is held (build.bat)
 tools/lowmemory-test/       src/LowMemoryCore.h's needs, floor, hysteresis, growth room and setting clamp, the video-memory guard, ReleasedMayReload and hibernation's clock (build.bat)
 tools/mainthread-test/      src/MainThreadCore.h's decision and its run of foreign frames (build.bat)
+tools/eventpool-test/       src/EventPoolCore.h on a model of the game's button-event pool, with the two old ways as failing controls (build.bat)
 tools/focusshare-test/      src/FocusShareCore.h's press and settle rules (build.bat)
 tools/hittest-test/         src/HitTestCore.h's walk, cursor, mode and answer rules (build.bat)
 tools/pagecore-test/        src/PageCoreScript.h's Build: what a host with every part gets, what one with none gets, each switch's own part (build.bat)
@@ -397,8 +399,11 @@ a PR that touches `src/`, `api/`, `gpu/`, `build.ps1` or the SDK.
     menu-mode user events; it must swallow them.
     **Fallout 4:** keys are Raw Input and the mute skips `BSPCKeyboardDevice::Poll` (553595 slot 1); the
     device still emits a tap released just before Poll resumes, so the pad stage takes out a keyboard press in
-    the first 300 ms after the mute, and its release. An event taken out of the queue gets type kNone (7): the
-    queue's head cannot be unlinked, and a head zeroed to value 0 is still acted on (the Pause Menu opened).
+    the first 300 ms after the mute, and its release. An event taken out gets type kNone (7), since one
+    only zeroed is still acted on (the Pause Menu opened), stays in the queue's list (never unlinked), and gets its
+    type back at the first batch without it (`src/EventPoolCore.h`): the game's 30 button events are a fixed pool whose
+    type only its constructor writes, so each one left typed kNone or unlinked was lost for good, and after about 30
+    closed pages no key or mouse button reached the game (2026-12-22). `tools/eventpool-test` models it.
 18. **The world freeze lives and dies with the pause.** `kFreezeFrameBackground`
     on `MagelightFocus` is set only while that menu carries `kPausesGame` and
     the game is paused, and is cleared BEFORE `kPausesGame` on every unpause

@@ -9,6 +9,7 @@
 // function whose id is one runtime's only. A missing id or a failed check turns that feature off with a log line.
 // Never include RE/Fallout.h (see cmake/PCH.h).
 
+#include "EventPoolCore.h"
 #include "Game.h"
 #include "MagelightGameTask.h"
 #include "PathTextCore.h"
@@ -1781,20 +1782,16 @@ namespace Magelight::Game
             return out;
         }
 
-        // Takes an event out of the chain. The queue's head is handed to every receiver by value, so a head cannot be
-        // unlinked for the receivers after this one: it is neutralized instead (a button neither down nor up, a move of
-        // nothing), which every handler reads as no input.
-        // A swallowed event's type becomes kNone (7) as well, which no handler reads as a button: a head zeroed to
-        // value 0 / held 0 still opened the Pause Menu (2026-12-05), and a zeroed release still closed it.
-        constexpr std::uint32_t kEvNone = 7;
+        // Takes an event out of the batch: typed kNone (7), which no handler reads. Zeroed alone, an event still opened
+        // the Pause Menu, and its release closed it (2026-12-05). It stays in the queue's list, and GiveBackEvents
+        // returns its type at a later batch: the slot is one of a fixed pool, lost for good otherwise (EventPoolCore.h).
+        EventPool::Ledger s_lentEvents;   // the input dispatch, one at a time
 
-        void DropEvent(std::uintptr_t prev, std::uintptr_t ev, std::uintptr_t next, std::uint32_t type) noexcept
+        void DropEvent(std::uintptr_t ev, std::uint32_t type) noexcept
         {
             __try {
-                *reinterpret_cast<std::uint32_t*>(ev + kEvType) = kEvNone;
-                if (prev) {
-                    *reinterpret_cast<std::uintptr_t*>(prev + kEvNext) = next;
-                } else if (type == kEvButton) {
+                s_lentEvents.Take(ev);
+                if (type == kEvButton) {
                     *reinterpret_cast<float*>(ev + kEvValue) = 0.0f;
                     *reinterpret_cast<float*>(ev + kEvHeld) = 0.0f;
                 } else if (type == kEvMouseMove) {
@@ -1803,6 +1800,25 @@ namespace Magelight::Game
                 }
             } __except (EXCEPTION_EXECUTE_HANDLER) {
             }
+        }
+
+        int GiveBackEvents(std::uintptr_t head) noexcept
+        {
+            __try {
+                return s_lentEvents.GiveBack(head);
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                return 0;
+            }
+        }
+
+        // The pool holds 30 button events: a line past that many shows in a log that they come back.
+        void NoteGivenBack(int n)
+        {
+            static int s_total = 0, s_next = 1;
+            s_total += n;
+            if (s_total < s_next) return;
+            MgLog::info("Magelight: input - {} event(s) taken out so far, each slot given back to the game's pool", s_total);
+            s_next = s_total < 30 ? 31 : s_total * 2;
         }
 
         ULONGLONG UnmutedAt() noexcept;
@@ -1838,16 +1854,17 @@ namespace Magelight::Game
                 // swallow after the mute is the seam's own and runs either way, or that key opens the Pause Menu.
                 const bool hostBatch = GameHost::BeginInputBatch(stage, head == nullptr);
                 const bool padStage = stage == GameHost::InputStage::kPad;
+                if (padStage) {
+                    if (const int n = GiveBackEvents(reinterpret_cast<std::uintptr_t>(head))) NoteGivenBack(n);
+                }
                 if (!hostBatch && !padStage) return;
-                std::uintptr_t prev = 0;
                 auto ev = reinterpret_cast<std::uintptr_t>(head);
                 for (int i = 0; ev && i < kMaxEvents; ++i) {
                     RawEvent r;
                     if (!ReadEvent(ev, r)) break;
                     const bool swallow = padStage && SwallowAfterUnmute(r);
                     if (swallow || (hostBatch && GameHost::OnInputEvent(stage, Translate(r))))
-                        DropEvent(prev, ev, r.next, r.type);
-                    else prev = ev;
+                        DropEvent(ev, r.type);
                     ev = r.next;
                 }
                 if (hostBatch) GameHost::EndInputBatch(stage);

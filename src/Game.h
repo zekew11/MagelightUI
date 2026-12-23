@@ -340,7 +340,7 @@ namespace Magelight::GameHost
     enum class InputStage : std::uint8_t { kPad, kMain };
 
     /// A batch of engine input events, on whichever thread the engine's input job runs, one dispatch at a time. Begin
-    /// false: the batch passes untouched (no OnInputEvent, no End). OnInputEvent true: the event is unlinked, so no
+    /// false: the batch passes untouched (no OnInputEvent, no End). OnInputEvent true: the event is taken out, so no
     /// sink after this stage sees it.
     bool BeginInputBatch(InputStage stage, bool empty);
     bool OnInputEvent(InputStage stage, const Game::InputEvent& e);

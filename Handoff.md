@@ -1,6 +1,26 @@
-# Handoff: Fallout 4 port, updated 2026-12-20
+# Handoff: Fallout 4 port, updated 2026-12-22
 
-## Now: the first alpha, 1.12.5.1 (2026-12-20)
+## Now: 1.12.5.2, the dead keyboard (2026-12-22)
+
+**1.12.5.1 has a bug that should stop its release:** after about 30 closed pages in one session the game takes no key
+and no mouse button until it is restarted (the AE run of 17:57-18:22 with FO4Net 0.10.80, dead by its 32nd to 34th
+close; the FO4Net session says a private tester reported it too). Every UI-mode exit in the log is complete; nothing
+there names it. Cause, from the game's code (docs/FO4_RESEARCH.md 0.3d): the closing key's event was typed kNone and
+never given its type back, so each one cost a slot of the game's 30 pooled button events. FO4Net is not at fault.
+
+Fixed in 1.12.5.2: `src/EventPoolCore.h` (events are marked, never unlinked, and get their type back at the next
+batch), `tools/eventpool-test` (a model of the pool; the two old ways fail in it, 10000 closes pass). Built,
+check_stage passed, deployed to all three instances (settings kept, keys still unbound). **Not run in game yet.**
+
+Next:
+1. The user plays on AE: open and close FO4Net's box more than 40 times (F1, then Escape or F1), then move, click and
+   open the console. The log should have `input - N event(s) taken out so far` with N of 31 or more; N below that
+   means the run did not reach the point where the old build failed.
+2. The same, shorter, on NG and OG (their code could not be read: encrypted on disk).
+3. Then date the CHANGELOG entry, `build.ps1 -Clean -Examples`, `tools\package.ps1 -Version 1.12.5.2`: `dist\` still
+   holds 1.12.5.1, which must not be published (or is to be replaced, if it was).
+
+## Earlier: the first alpha, 1.12.5.1 (2026-12-20)
 
 Decided by the user (2026-12-20): **D5 is confirmed in writing** (keep the permission with the release records); the
 alpha ships **keyboard and mouse only** (Phase 5 stays deferred); the version is **1.12.5.1**, no suffix ("alpha" in

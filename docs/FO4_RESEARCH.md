@@ -349,6 +349,23 @@ Not a spike: what Phase 3's runs added to 0.3b.
 - So Magelight takes out a keyboard press in the first 300 ms after the mute ends, and its release, in the pad stage
   (before `MenuControls`), typing each kNone.
 
+### 0.3d The input event pool (read from AE 1.11.240's code, 2026-12-22)
+
+Why the keyboard died in the 2026-12-22 run after about 30 closed pages. The queue (slot id 4801677) holds fixed pools:
+30 ButtonEvents of 0x40 bytes at +0x08, 45 character events at +0x788, 3 mouse moves at +0xFF8, and others. Its list is
+front +0x1480, back +0x1488, count +0x1490, under a lock at +0x1478.
+- The constructor (2268399) sets each event's type (+0x10) and its time (+0x20) to -1, never used.
+- The adder (2268423) takes the first slot whose time is -1; once all 30 are used, the oldest event in the list whose
+  type is 0, which it takes off the list. It writes device, id, value, held time and user event, **not the type**. With
+  no such event it goes on with the last slot whatever its type is.
+- The append (2268431) sets the time from the count and links the event after `back`. Nothing takes events off the list
+  after a frame; each reader starts at the first event not older than its own last count.
+- So an event typed kNone for good is one button slot lost, and one unlinked by hand is lost too (when it was the last,
+  `back` still points at it and later events hang off the lost part). With no slot left every button event is typed
+  kNone: no key and no mouse button, while mouse moves, `GetAsyncKeyState` and window messages go on. A nearly empty
+  pool would drop some of several buttons in one frame first.
+- Read on AE only: the NG and OG executables are encrypted on disk. Giving the type back is right whatever they do.
+
 ### Menu flags seen (Phase 3 run, 2026-12-06)
 
 Each menu's flags (`IMenu +0x58`) and depth (`+0x64`) the first time it opened: HUDMenu 0x80C840 d5, ButtonBarMenu
