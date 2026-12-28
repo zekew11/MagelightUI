@@ -1,8 +1,34 @@
 # Handoff: Fallout 4 port, updated 2026-12-27
 
-## Now: 1.12.5.3, keys at the main menu (2026-12-27)
+## Start here (2026-12-27)
 
-The release candidate. `PlayerControls` gets no input until a world exists, so the main input stage never ran at the
+**1.12.5.3, the first alpha, is published** on the user's fork: https://github.com/zekew11/MagelightUI/releases/tag/v1.12.5.3-fo4
+(pre-release; tag on `894bad3`, the packaged commit). The packaged runtime zip is what all three MO2 instances run, with
+Magelight's own keys unbound (`toggleKey` and the test hotkeys 0, the user's choice).
+
+The fork (`origin`, zekew11/MagelightUI): `fo4-port` is the default branch and does **not** merge to `main`, since its
+build replaces Skyrim's; upstream's `main` is merged into it instead (last: 1.12.5; nothing newer on 2026-12-27). The
+README's top, the issue forms and SECURITY.md are the port's own: keep them when merging upstream. Issues and private
+vulnerability reporting are on. `gh` is installed (`C:\Program Files\GitHub CLI`) and signed in as zekew11.
+
+Left, the user's:
+1. The Nexus page: titled Magelight-FO4, an alpha, only `dist\Magelight-FO4-1.12.5.3.zip`; text from
+   `dist\release-notes-1.12.5.3.md`. Not known to be up yet.
+2. Keep the `-pdb` zip and the written Ultralight permission with the release records (`dist\` is not in git). Never
+   publish a `-pdb` zip, 1.12.5.1 or 1.12.5.2-dev: they carry the user's Windows name.
+3. FO4Net is switched off in the NG instance since the exit-fault runs.
+
+Next work: whatever testers report; ENB, ReShade, upscalers and overlays (untested); the long soak (a New Game,
+hibernation); Phase 5, the gamepad, which needs a real XInput pad. Small: README's "Building the host" still names
+Skyrim's CommonLib.
+
+A test run's rules, learnt today: wait a minute at the main menu before pressing a Magelight key (it shows 30 to 40 s
+before kGameDataReady); all three games write one log, so copy it before the next launch; the script demo needs `Run`
+before `Ask`; on NG, quitting soon after a voiced line can fault in the game's own teardown (below).
+
+## The release: 1.12.5.3, keys at the main menu (2026-12-27)
+
+`PlayerControls` gets no input until a world exists, so the main input stage never ran at the
 main menu of a fresh launch: no hotkey, no toggle key, no click on a page. Now it follows `MenuControls` in a round
 with no `PlayerControls` call (`EventPool::MainStageRound`), and a press the main menu dispatches twice counts once
 (`PressOnce`); `tools/eventpool-test` checks both. Deployed to all three instances.
@@ -18,7 +44,7 @@ with no `PlayerControls` call (`EventPool::MainStageRound`), and a press the mai
 - **Packaged 2026-12-27:** `dist\Magelight-FO4-1.12.5.3{,-DevTools,-Examples,-pdb}.zip`, a clean build of the source that
   was run; the runtime zip is deployed to all three instances (settings kept, keys unbound). `build.ps1` now takes the
   Windows user name, PC name and source path out of every .pex header (`Clear-PexHeader`); **the 1.12.5.1 and
-  1.12.5.2-dev zips still carry them**: do not publish those. The scrubbed scripts have not been run in game.
+  1.12.5.2-dev zips still carry them**: do not publish those. The scrubbed scripts ran on NG (below).
 - **The packaged build on NG:** a run with FO4Net 0.11 (six pages, two loads) worked, but took an access violation at
   `Fallout4.exe+0xFF77B7` on the main thread one second after the exit save, quitting by the Pause Menu: only the
   game's frames, probably its teardown of the loaded world. Two runs without FO4Net, quit the same way, had none, the
@@ -27,11 +53,10 @@ with no `PlayerControls` call (`EventPool::MainStageRound`), and a press the mai
   is gone before references are deleted, and one with a voiced line still attached calls HideSubtitle (2249543, from
   2200888) on null; AE checks for that, OG does not, NG inferred from its function's size. Those two ids are the
   trace's first callers. Log: `Magelight-ng-1.12.5.3-final.log`.
-- **Pushed 2026-12-27:** `fo4-port` and the tag `v1.12.5.3-fo4` (on `894bad3`, the packaged commit) to `origin`. A draft
+- **Pushed 2026-12-27:** `fo4-port` and the tag `v1.12.5.3-fo4` (on `894bad3`, the packaged commit) to `origin`. The
   GitHub pre-release holds the runtime, Examples and DevTools zips; its notes are `dist\release-notes-1.12.5.3.md`.
 - **Published on GitHub 2026-12-27** by the user (pre-release); `fo4-port` is the fork's default branch.
-- **Left, the user's:** the Nexus page (Magelight-FO4, the runtime zip only). `fo4-port` stays a
-  branch of its own: its build replaces Skyrim's, so it does not merge to `main`. Logs: `C:\b\mgl-logs\2026-12-27\`.
+- Logs: `C:\b\mgl-logs\2026-12-27\`.
 
 ## Earlier: 1.12.5.2, the dead keyboard (2026-12-22)
 
@@ -69,15 +94,7 @@ VERSION.txt differs from the deployed mod). Packaged without `-Examples`, so its
 it; no tester result yet.
 
 Logs of the day: `C:\b\mgl-logs\2026-12-22\` (the dead-keyboard run, and the AE and NG runs of 1.12.5.2).
-`fo4-port` is local only past `8fe03ee`: not pushed.
-
-Next:
-1. Done: the AE run above.
-2. OG: Page Up at the main menu and in game, F7 / Escape more than 40 times, W + A, W + A + Shift, strafe + aim + fire,
-   console, Pip-Boy, Pause Menu, a quick save and load. Then a minute on NG for what its run did not cover. All three
-   games write the same log: copy it before the next launch. Then restore the test settings above.
-3. Then date the CHANGELOG entry, `build.ps1 -Clean -Examples`, `tools\package.ps1 -Version 1.12.5.2`: `dist\` still
-   holds 1.12.5.1, which must not be published (or is to be replaced, if it was).
+Its remaining steps were done as 1.12.5.3 (above).
 
 ## Earlier: the first alpha, 1.12.5.1 (2026-12-20)
 
@@ -109,7 +126,7 @@ user's fork, zekew11/MagelightUI) at the user's ask on 2026-12-20, up to `8fe03e
 1. The user publishes: the Nexus page titled Magelight-FO4, the runtime zip only (never the `-pdb` zip), requirements
    per runtime as README lists them.
 
-## Now: upstream 1.12.5 merged (branch `fo4-merge-1.12.5`, 2026-12-17)
+## Earlier: upstream 1.12.5 merged (branch `fo4-merge-1.12.5`, 2026-12-17)
 
 `git merge upstream/main` (59 commits from `7f18fb6c`, Severause's 1.12.5) on a local branch off `fo4-port`;
 nothing pushed. The build is **1.12.5.0**. Eleven files conflicted; in shared code upstream's logic was kept and
@@ -594,7 +611,7 @@ Carried from Phase 2 (still open unless marked):
 - Work on branch `fo4-port`. **Commit locally, never push** unless asked. `origin` is the user's fork
   (zekew11/MagelightUI) and `upstream` is Severause's: run `git remote -v` before any push.
 - Commit messages: no double quotes; end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
-- Builds and spikes deploy into the MO2 mod **"Magelight-FO4"** of each instance: `%LOCALAPPDATA%\ModOrganizer\Fallout 4`
+- Builds and spikes deploy into the MO2 mod **"Magelight-FO4"** of each instance: `%LOCALAPPDATA%\ModOrganizer\Fallout 4-AE`
   (AE), `Fallout 4-NG`, `Fallout 4-OG` (`...\mods\Magelight-FO4\`), never a game's Data folder. Deploy only with the
   games closed (`Get-Process Fallout4`); rename or add MO2 mods only with MO2 closed (`Get-Process ModOrganizer`).
   All three games log to the same `Documents\My Games\Fallout4\F4SE`: copy a log before the next launch.
@@ -844,9 +861,9 @@ MgStackTest 16 of 16, ViewDomReady dispatched to the script demo, a quick load; 
 - The 1.7 s first-frame stall in the AMD driver, seen once (not seen in Phase 8's five launches). The stack
   guarantee with Buffout 4 AE + CrashLoggerAE: none (Phase 8 run 5).
 
-## Commits on `fo4-port` (local only)
+## Commits on `fo4-port` (the earlier phases)
 
-See `git log` (nothing pushed: the branch is ahead of `origin/fo4-port`, which is the user's fork; `upstream` is
+See `git log` (`origin` is the user's fork; `upstream` is
 Severause's). Today, Phase 10b / 10c and the release prep: `c5db3c2` .. `7f3b3b5`. Phase 1: the seam
 (`09a22b8` .. `365c524`), the switch (`42e0803`), Phase 1 done (`bbdb912`). Phase 2: the renderer and menu stack
 (`c02889a`), the menu events and main-menu world-ready (`abda524`, `0b79a8e`). Phase 3: the engine menus (`73443d5`),
