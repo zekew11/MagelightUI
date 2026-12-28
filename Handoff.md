@@ -12,9 +12,10 @@ with no `PlayerControls` call (`EventPool::MainStageRound`), and a press the mai
   warnings are MgStackTest's own `json` and `errors` tests (16 of 16 passed).
 - The first NG try (18:25) ended before Magelight started: the main menu shows 30 to 40 s before kGameDataReady.
 - **OG of 1.12.5.2 (18:11-18:14): the dead-keyboard fix holds**, 55 opens and closes; the user confirms the controls.
-- **Left:** the same short run of 1.12.5.3 on OG, an ordinary FO4Net session on AE; then the test settings below are
-  restored and the release is packaged as **1.12.5.3** (step 3 below; README still names 1.12.5.1 as the first release).
-  Logs: `C:\b\mgl-logs\2026-12-27\`.
+- **OG of 1.12.5.3 (18:36-18:39): passes**, the same checks as NG, 18 opens and closes. One handled access violation in
+  `FO4NetIds.dll +0x22CD8D` at the main menu, the same address as in the OG run before: that plugin's own.
+- **Left:** an ordinary FO4Net session on AE; then the release is packaged as **1.12.5.3** (step 3 below; README still
+  names 1.12.5.1 as the first release). Logs: `C:\b\mgl-logs\2026-12-27\`.
 
 ## Earlier: 1.12.5.2, the dead keyboard (2026-12-22)
 
@@ -43,7 +44,7 @@ than 30 events taken out and given back; the console opened a minute after the l
 movement and fire combinations worked. Only the loading thread's warning. Not covered: an Escape close, the mod list
 (Page Up not pressed), a main-menu page, a quick load.
 
-**Test settings now on NG and OG (undo after the runs):** F7 = MgStackTest, Page Up = the mod list, and MgStackTest's
+**Test settings used on NG and OG (undone 2026-12-27, every key unbound again):** F7 = MgStackTest, Page Up = the mod list, and MgStackTest's
 deployed manifest has `launcher` and `mainMenu` true (no deployed view was listed otherwise). Originals:
 `C:\b\mgl-logs\2026-12-27\backup-NG` and `backup-OG` (`Magelight.json`, `manifest.json`); the day's logs are beside them.
 
