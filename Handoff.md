@@ -19,8 +19,15 @@ with no `PlayerControls` call (`EventPool::MainStageRound`), and a press the mai
   was run; the runtime zip is deployed to all three instances (settings kept, keys unbound). `build.ps1` now takes the
   Windows user name, PC name and source path out of every .pex header (`Clear-PexHeader`); **the 1.12.5.1 and
   1.12.5.2-dev zips still carry them**: do not publish those. The scrubbed scripts have not been run in game.
-- **Left, the user's:** push `fo4-port` to `origin`; the Nexus page (Magelight-FO4, the runtime zip only, requirements
-  per runtime as README lists them); whether to tag. Logs: `C:\b\mgl-logs\2026-12-27\`.
+- **The packaged build on NG:** a run with FO4Net 0.11 (six pages, two loads) worked, but took an access violation at
+  `Fallout4.exe+0xFF77B7` on the main thread one second after the exit save, quitting by the Pause Menu: only the
+  game's frames, probably its teardown of the loaded world. Two runs without FO4Net, quit the same way, had none, the
+  second with the script demo's `Run`, `Open` and `Ask` (all worked, with the scrubbed scripts). Seen once; not
+  explained. Next, on FO4Net's side: does it repeat with FO4Net on? Log: `Magelight-ng-1.12.5.3-final.log`.
+- **Pushed 2026-12-27:** `fo4-port` and the tag `v1.12.5.3-fo4` (on `894bad3`, the packaged commit) to `origin`. A draft
+  GitHub pre-release holds the runtime, Examples and DevTools zips; its notes are `dist\release-notes-1.12.5.3.md`.
+- **Left, the user's:** publish the draft; the Nexus page (Magelight-FO4, the runtime zip only). `fo4-port` stays a
+  branch of its own: its build replaces Skyrim's, so it does not merge to `main`. Logs: `C:\b\mgl-logs\2026-12-27\`.
 
 ## Earlier: 1.12.5.2, the dead keyboard (2026-12-22)
 
