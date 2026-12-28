@@ -30,8 +30,8 @@ Data/Magelight/CompassPlus/views/hud/index.html   ← any HTML/CSS/JS, or a Reac
 - **Papyrus** receives Magelight's events through F4SE's external events, not ModEvents
   ([docs/PAPYRUS.md](docs/PAPYRUS.md)).
 
-**Reporting a problem:** include `Documents\My Games\Fallout4\F4SE\Magelight.log`, copied before you start the game
-again.
+**Reporting a problem:** open an [issue](https://github.com/zekew11/MagelightUI/issues) with
+`Documents\My Games\Fallout4\F4SE\Magelight.log` attached, copied before you start the game again.
 
 ## Three ways in
 
