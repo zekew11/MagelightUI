@@ -79,6 +79,11 @@ The **"added in"** column is the version to put in `minHost` (manifest) /
 | 0.11.0 | — | Sessions / manifest docs |
 | 0.10.0 | — | API v4 (`MagelightApi4`): per-mod registration, texture images, UI mode, events |
 
+## 1.12.5.3-fo4 - Not released (the `fo4-port` branch)
+
+- **Fixed: no Magelight key worked at the main menu before the first load of a session**, the mod list's (Page Up)
+  included, and a page a mod opened there took no mouse clicks. After a load and a return to the main menu they worked.
+
 ## 1.12.5.2-fo4 - Not released (the `fo4-port` branch)
 
 - **Fixed: the game stopped taking keys after many pages had been opened and closed in one session** (about 30): no

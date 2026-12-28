@@ -203,6 +203,29 @@ int main()
         l.Take(At(&a));
         Check(l.Count() == 1 && l.GiveBack(0) == 1 && a.type == 1, "a mouse move gets its own type back; taken twice is once");
     }
+    {
+        P::MainStageRound r;
+        bool ok = true;
+        for (int i = 0; i < 5; ++i) ok = ok && r.AfterMenuControls();
+        Check(ok, "no world: the main stage runs after MenuControls in every round");
+        Check(r.AfterMenuControls() && !r.AfterPlayerControls(), "the round the world appears in: once, not twice");
+        for (int i = 0; i < 5; ++i) ok = ok && !r.AfterMenuControls() && r.AfterPlayerControls();
+        Check(ok, "in game: after PlayerControls, once a round");
+        Check(r.AfterPlayerControls() && !r.AfterMenuControls() && r.AfterPlayerControls(),
+              "PlayerControls ahead of MenuControls for a round: still each one's own");
+        r.AfterMenuControls();
+        Check(r.AfterMenuControls(), "PlayerControls stops: MenuControls takes over a round later");
+    }
+    {
+        P::PressOnce p;
+        Check(!p.Repeated(0) && p.Repeated(0), "the first press of all counts, its second dispatch does not");
+        Check(!p.Repeated(5) && !p.Repeated(6) && p.Repeated(5) && p.Repeated(6), "two presses in a batch dispatched twice");
+        Check(!p.Repeated(7), "the next press counts");
+        P::PressOnce w;
+        Check(!w.Repeated(0xFFFFFFFE) && !w.Repeated(1) && w.Repeated(0xFFFFFFFE), "the count wrapping round");
+        P::PressOnce z;
+        Check(!z.Repeated(100000) && !z.Repeated(3) && z.Repeated(3), "a count that began again blocks no press");
+    }
     std::printf("%s\n", g_fails ? "FAILED" : "all passed");
     return g_fails ? 1 : 0;
 }

@@ -1654,7 +1654,7 @@ namespace Magelight::Game
     // receiver's PerformInputProcessing (vtable slot 0), in the order MenuControls > UI > PlayerControls >
     // PlayerCamera. The pad stage runs inside MenuControls' call, before it: ahead of every game handler, F4SE's too,
     // as Skyrim's prepended sink. The main stage runs after PlayerControls' call, as Skyrim's appended sink (after the
-    // game's own handling). Both on whichever thread the input job lands on (0.3: job threads in game, main in menus).
+    // game's own handling), or after MenuControls' while no world exists (EventPool::MainStageRound). Both on whichever thread the input job lands on (0.3: job threads in game, main in menus).
 
     namespace
     {
@@ -1786,6 +1786,15 @@ namespace Magelight::Game
         // the Pause Menu, and its release closed it (2026-12-05). It stays in the queue's list, and GiveBackEvents
         // returns its type at a later batch: the slot is one of a fixed pool, lost for good otherwise (EventPoolCore.h).
         EventPool::Ledger s_lentEvents;   // the input dispatch, one at a time
+        EventPool::MainStageRound s_mainRound;   // as above
+        EventPool::PressOnce s_keyPresses;       // as above: the main stage's keyboard presses
+
+        bool PressSeenBefore(std::uintptr_t ev, const RawEvent& r) noexcept
+        {
+            if (r.type != kEvButton || r.device != kDevKeyboard || r.value == 0.0f || r.held != 0.0f) return false;
+            std::uint32_t time = 0;
+            return ReadU32(ev + EventPool::kTime, time) && s_keyPresses.Repeated(time);
+        }
 
         void DropEvent(std::uintptr_t ev, std::uint32_t type) noexcept
         {
@@ -1862,6 +1871,7 @@ namespace Magelight::Game
                 for (int i = 0; ev && i < kMaxEvents; ++i) {
                     RawEvent r;
                     if (!ReadEvent(ev, r)) break;
+                    if (!padStage && PressSeenBefore(ev, r)) { ev = r.next; continue; }
                     const bool swallow = padStage && SwallowAfterUnmute(r);
                     if (swallow || (hostBatch && GameHost::OnInputEvent(stage, Translate(r))))
                         DropEvent(ev, r.type);
@@ -1876,12 +1886,13 @@ namespace Magelight::Game
         {
             RunStage(GameHost::InputStage::kPad, head);
             s_origMenuControls(receiver, head);
+            if (s_mainRound.AfterMenuControls()) RunStage(GameHost::InputStage::kMain, head);
         }
 
         void Hook_PlayerControlsPerform(void* receiver, void* head)
         {
             s_origPlayerControls(receiver, head);
-            RunStage(GameHost::InputStage::kMain, head);
+            if (s_mainRound.AfterPlayerControls()) RunStage(GameHost::InputStage::kMain, head);
         }
 
         std::uintptr_t MenuCursorObject() noexcept
@@ -1961,8 +1972,8 @@ namespace Magelight::Game
             return false;
         }
         s_installed = true;
-        MgLog::info("Magelight: input - the pad stage runs before MenuControls, the main stage after PlayerControls "
-                    "(the pad: Phase 5)");
+        MgLog::info("Magelight: input - the pad stage runs before MenuControls, the main stage after PlayerControls, "
+                    "or after MenuControls while no world exists (the pad: Phase 5)");
         return true;
     }
 

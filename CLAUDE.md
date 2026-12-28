@@ -219,7 +219,7 @@ build.ps1                   build → C:\b\mgl (or MG_BUILD_DIR), stage → <tha
    **Fallout 4:** no ToggleControls and no shared copy: Magelight holds one `BSInputEnableManager` layer
    (taken at the first hold, kept for the session) and turns off only its own bits on it; layers AND together, so
    another mod's layer is untouched, and nothing is watched (docs/FO4_RESEARCH.md 0.5). The input stages hook the
-   receivers (`MenuControls` slot 0 before it, `PlayerControls` slot 0 after it), not a sink. MenuCursor does not
+   receivers (`MenuControls` slot 0 before it, `PlayerControls` slot 0 after it, or after `MenuControls` while no world exists: `EventPool::MainStageRound`), not a sink. MenuCursor does not
    follow the mouse under a page (its menu is hidden), so the host's cursor runs on raw deltas at
    `Game::DefaultCursorDeltaScale` (2), or `"cursorScale"`, and learns none: every move of MenuCursor is a jump, under
    a page (placed anew as the focus menu opens) and in the game's own menus as each opens (it raised the scale at

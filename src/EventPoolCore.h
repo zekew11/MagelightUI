@@ -60,4 +60,48 @@ namespace Magelight::EventPool
         Lent lent_[kCapacity]{};
         int count_ = 0;
     };
+
+    // Which receiver's call the main input stage follows. PlayerControls gets input only once a world exists (0.3): at
+    // the main menu of a fresh launch it is never called, and no hotkey or click reached the host (2026-12-27). While
+    // the round before had no PlayerControls call, the stage runs after MenuControls. Once a round, never twice.
+    class MainStageRound
+    {
+    public:
+        bool AfterMenuControls()
+        {
+            done_ = !playerRan_;
+            playerRan_ = false;
+            return done_;
+        }
+
+        bool AfterPlayerControls()
+        {
+            playerRan_ = true;
+            const bool run = !done_;
+            done_ = false;
+            return run;
+        }
+
+    private:
+        bool playerRan_ = false, done_ = false;
+    };
+
+    // The main menu dispatches one batch twice (0.3b), so a press left in it comes again: the toggle key would open the
+    // mod list and close it. `time` is the event's place in the queue's count, which only rises.
+    class PressOnce
+    {
+    public:
+        bool Repeated(std::uint32_t time)
+        {
+            if (any_ && last_ - time < kBatch) return true;
+            any_ = true;
+            last_ = time;
+            return false;
+        }
+
+    private:
+        static constexpr std::uint32_t kBatch = 256;   // further back is a count that began again, not this batch
+        std::uint32_t last_ = 0;
+        bool any_ = false;
+    };
 }
