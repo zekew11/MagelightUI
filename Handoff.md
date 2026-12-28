@@ -1,4 +1,4 @@
-# Handoff: Fallout 4 port, updated 2026-12-22
+# Handoff: Fallout 4 port, updated 2026-12-27
 
 ## Now: 1.12.5.2, the dead keyboard (2026-12-22)
 
@@ -15,12 +15,21 @@ check_stage passed, deployed to all three instances (settings kept, keys still u
 **AE run of 1.12.5.2 (18:54-19:22, FO4Net): the fix holds.** 84 closed pages (the old build died by the 32nd to 34th)
 and more than 124 events taken out and given back, over four times the pool; the Pip-Boy, a terminal, VATS and, after
 some 80 closes, the console still opened. No error or fault. Warnings: the loading thread's skipped frame, and one 1.5 s
-gap without a frame at 19:08:15 with no page in UI mode. Not known from the log: whether W + A, W + A + Shift and strafe
-+ aim + fire worked late in the run (asked, not answered; a nearly empty pool would drop some of them).
+gap without a frame at 19:08:15 with no page in UI mode. The user confirms (2026-12-27) that W + A,
+W + A + Shift and strafe + aim + fire worked.
 
 **NG run of 1.12.5.2 (19:35-19:36): clean, but it did not test the fix.** It loads on 1.10.984, reaches the game, the
 console opens, no warning; no page was opened (0 UI-mode entries), because FO4Net is only in the AE instance and
 Magelight's own keys are unbound on NG and OG.
+
+**NG run of 1.12.5.2 (2026-12-27, 18:06-18:09): the fix holds.** 50 opens and closes of MgStackTest, all by F7, more
+than 30 events taken out and given back; the console opened a minute after the last close, and the user confirms the
+movement and fire combinations worked. Only the loading thread's warning. Not covered: an Escape close, the mod list
+(Page Up not pressed), a main-menu page, a quick load.
+
+**Test settings now on NG and OG (undo after the runs):** F7 = MgStackTest, Page Up = the mod list, and MgStackTest's
+deployed manifest has `launcher` and `mainMenu` true (no deployed view was listed otherwise). Originals:
+`C:\b\mgl-logs\2026-12-27\backup-NG` and `backup-OG` (`Magelight.json`, `manifest.json`); the day's logs are beside them.
 
 **Tester build (AE):** `dist\Magelight-FO4-1.12.5.2-dev.zip`, zipped from the same stage as the tested build (only
 VERSION.txt differs from the deployed mod). Packaged without `-Examples`, so its Examples zip is empty. The user sends
@@ -31,11 +40,9 @@ Logs of the day: `C:\b\mgl-logs\2026-12-22\` (the dead-keyboard run, and the AE 
 
 Next:
 1. Done: the AE run above.
-2. NG and OG with a page to open. **Waiting for the user's answer:** bind F7 to MgStackTest's `test` view in those two
-   instances only (`Magelight.json` `hotkeys` `"MgStackTest/test"`, now 0 at the user's ask of 2026-12-17), and unbind
-   it after the runs. Then per runtime: F7 to open, Escape to close, more than 40 times; W + A, W + A + Shift, strafe +
-   aim + fire; the console; quit. The log should have `event(s) taken out so far` with N of 31 or more. All three games
-   write the same log: read and copy it before the next launch. (NG and OG code could not be read: encrypted on disk.)
+2. OG: Page Up at the main menu and in game, F7 / Escape more than 40 times, W + A, W + A + Shift, strafe + aim + fire,
+   console, Pip-Boy, Pause Menu, a quick save and load. Then a minute on NG for what its run did not cover. All three
+   games write the same log: copy it before the next launch. Then restore the test settings above.
 3. Then date the CHANGELOG entry, `build.ps1 -Clean -Examples`, `tools\package.ps1 -Version 1.12.5.2`: `dist\` still
    holds 1.12.5.1, which must not be published (or is to be replaced, if it was).
 
