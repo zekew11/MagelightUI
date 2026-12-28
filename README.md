@@ -1,23 +1,37 @@
-# Magelight UI
+# Magelight-FO4
 
-**GPU-rendered HTML UI for Skyrim SE/AE/VR mods, and (this `fo4-port` branch) Fallout 4.** Write your mod's menus, HUD widgets and popups
-as web pages; Magelight renders them with Ultralight™ (a WebKit-based engine) straight onto the
-game's own Direct3D device, routes mouse and keyboard to them, and gives you three ways to drive
-them: a `manifest.json` (no code), Papyrus, or C++.
+**Web-page interfaces for Fallout 4 mods.** Write your mod's menus, HUD widgets and popups as HTML, CSS and
+JavaScript. Magelight renders them with Ultralight™ (a WebKit-based engine) straight onto the game's own Direct3D
+device, routes mouse and keyboard to them, and gives you three ways to drive them: a `manifest.json` (no code),
+Papyrus, or C++.
 
-Named for the spell that puts a light exactly where you need it, and a quiet nod to the engine
-inside. MIT licensed — see [Licensing](#licensing).
+**[Download the latest release](https://github.com/zekew11/MagelightUI/releases)**: players need only
+`Magelight-FO4-<version>.zip`, installed with a mod manager. On its own it adds nothing you can see; install it when a
+mod asks for it.
+
+This is the Fallout 4 port of [Severause's Magelight UI](https://github.com/Severause/MagelightUI) for Skyrim SE, AE
+and VR. **For Skyrim, go there**: this branch builds the Fallout 4 plugin only. The pages, manifests and C API are the
+same on both, so much of the documentation here still speaks of Skyrim and says where Fallout 4 differs. MIT licensed;
+see [Licensing](#licensing).
 
 ```
 Data/Magelight/CompassPlus/manifest.json          ← a folder is a mod
 Data/Magelight/CompassPlus/views/hud/index.html   ← any HTML/CSS/JS, or a React build
 ```
 
-> **Fallout 4 (the `fo4-port` branch):** an F4SE plugin for Fallout 4 Anniversary 1.11.240, Next-Gen 1.10.984 and
-> Old-Gen 1.10.163, one DLL for all three, flat only (Fallout 4 VR is not supported yet). Manifests, the C API and pages work as on Skyrim; the differences are listed in
-> [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) ("Fallout 4: what has been run"), and Papyrus receives host
-> events through F4SE's external events ([docs/PAPYRUS.md](docs/PAPYRUS.md)). The first release, 1.12.5.3, is an
-> alpha: keyboard and mouse only (the gamepad layer is not ported), and ENB, ReShade, upscalers and overlays are untested.
+## Status: alpha
+
+- **Runs on** Anniversary 1.11.240, Next-Gen 1.10.984 and Old-Gen 1.10.163, one DLL for all three
+  ([requirements](#requirements)). Fallout 4 VR is not supported.
+- **Keyboard and mouse only.** A controller still plays the game, but cannot drive a page yet.
+- **Untested:** ENB, ReShade, upscalers, frame generation and overlays.
+  [What has been run](docs/TROUBLESHOOTING.md#fallout-4-the-fo4-port-branch-what-has-been-run) lists each, and what the
+  log should say.
+- **Papyrus** receives Magelight's events through F4SE's external events, not ModEvents
+  ([docs/PAPYRUS.md](docs/PAPYRUS.md)).
+
+**Reporting a problem:** include `Documents\My Games\Fallout4\F4SE\Magelight.log`, copied before you start the game
+again.
 
 ## Three ways in
 
