@@ -78,7 +78,7 @@ privately.
 ## What not to report here
 
 - Game crashes, mod conflicts, blank pages — file a regular
-  [issue](https://github.com/Severause/MagelightUI/issues) (see TROUBLESHOOTING.md first).
+  [issue](https://github.com/zekew11/MagelightUI/issues) (see TROUBLESHOOTING.md first).
 - Vulnerabilities in Ultralight/WebKit itself — report them to Ultralight, Inc.; we ship
   their engine. Tell us too if the fix requires a Magelight change.
 - Issues in mods that *consume* Magelight — report those to the mod's author.
@@ -90,10 +90,10 @@ Use **GitHub private vulnerability reporting** on this repository (Security tab 
 the bypass, and a proof of concept (a small manifest mod or page is ideal).
 
 If that button is missing, open a minimal public
-[issue](https://github.com/Severause/MagelightUI/issues) that only asks for a private
+[issue](https://github.com/zekew11/MagelightUI/issues) that only asks for a private
 contact. Put no details of the problem in it; we will reply with a private channel.
 
-You can expect an acknowledgement within 7 days. We will confirm the issue, develop a
+We will reply as soon as we can. We will confirm the issue, develop a
 fix, and credit you in the release notes if you want — please give us a reasonable
 window to ship the fix before public disclosure, since users can only be protected by
 updating.
