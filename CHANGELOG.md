@@ -79,7 +79,22 @@ The **"added in"** column is the version to put in `minHost` (manifest) /
 | 0.11.0 | — | Sessions / manifest docs |
 | 0.10.0 | — | API v4 (`MagelightApi4`): per-mod registration, texture images, UI mode, events |
 
-## 1.12.5.3-fo4 - Not released (the `fo4-port` branch)
+## 1.12.5.3-fo4 - 2026-12-27: the first alpha (the `fo4-port` branch)
+
+The first public build of Magelight-FO4: everything in the 1.12.5.x and 1.10.0.x entries below, which were
+development builds only. An alpha:
+
+- **Keyboard and mouse only.** The gamepad layer is not ported: a page cannot be driven with a controller, and
+  `QueryCapability("gamepad")` is 0. A controller still plays the game while no page holds UI mode.
+- **Run on one PC**, on Anniversary 1.11.240, Next-Gen 1.10.984 and Old-Gen 1.10.163. ENB, ReShade, upscalers,
+  frame generation and overlays are untested (docs/TROUBLESHOOTING.md lists what the log says for each), and no
+  session longer than about an hour and a half has been run.
+- No Fallout 4 VR.
+
+Reports are most useful with `Documents\My Games\Fallout4\F4SE\Magelight.log` attached, copied before the game
+starts again.
+
+New since 1.12.5.2:
 
 - **Fixed: no Magelight key worked at the main menu before the first load of a session**, the mod list's (Page Up)
   included, and a page a mod opened there took no mouse clicks. After a load and a return to the main menu they worked.
@@ -93,20 +108,9 @@ The **"added in"** column is the version to put in `minHost` (manifest) /
   page is kept from the game, and each time that used up one of the game's 30 button events for good. Only restarting
   the game brought the keys back. Every Fallout 4 build before this one has it.
 
-## 1.12.5.1-fo4 - 2026-12-20: the first alpha (the `fo4-port` branch)
+## 1.12.5.1-fo4 - Not released (the `fo4-port` branch)
 
-The first public build of Magelight-FO4: everything in the 1.12.5.0 and 1.10.0.x entries below, which were
-development builds only. An alpha:
-
-- **Keyboard and mouse only.** The gamepad layer is not ported: a page cannot be driven with a controller, and
-  `QueryCapability("gamepad")` is 0. A controller still plays the game while no page holds UI mode.
-- **Run on one PC**, on Anniversary 1.11.240, Next-Gen 1.10.984 and Old-Gen 1.10.163. ENB, ReShade, upscalers,
-  frame generation and overlays are untested (docs/TROUBLESHOOTING.md lists what the log says for each), and no
-  session longer than about an hour has been run.
-- No Fallout 4 VR.
-
-Reports are most useful with `Documents\My Games\Fallout4\F4SE\Magelight.log` attached, copied before the game
-starts again.
+Planned as the first alpha and replaced by 1.12.5.3, which names what an alpha means here.
 
 ## 1.12.5.0-fo4 - Not released (the `fo4-port` branch)
 

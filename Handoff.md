@@ -14,8 +14,13 @@ with no `PlayerControls` call (`EventPool::MainStageRound`), and a press the mai
 - **OG of 1.12.5.2 (18:11-18:14): the dead-keyboard fix holds**, 55 opens and closes; the user confirms the controls.
 - **OG of 1.12.5.3 (18:36-18:39): passes**, the same checks as NG, 18 opens and closes. One handled access violation in
   `FO4NetIds.dll +0x22CD8D` at the main menu, the same address as in the OG run before: that plugin's own.
-- **Left:** an ordinary FO4Net session on AE; then the release is packaged as **1.12.5.3** (step 3 below; README still
-  names 1.12.5.1 as the first release). Logs: `C:\b\mgl-logs\2026-12-27\`.
+- **AE (18:41-18:49, FO4Net): passes**, 11 opens and closes, three loads; the user: everything worked.
+- **Packaged 2026-12-27:** `dist\Magelight-FO4-1.12.5.3{,-DevTools,-Examples,-pdb}.zip`, a clean build of the source that
+  was run; the runtime zip is deployed to all three instances (settings kept, keys unbound). `build.ps1` now takes the
+  Windows user name, PC name and source path out of every .pex header (`Clear-PexHeader`); **the 1.12.5.1 and
+  1.12.5.2-dev zips still carry them**: do not publish those. The scrubbed scripts have not been run in game.
+- **Left, the user's:** push `fo4-port` to `origin`; the Nexus page (Magelight-FO4, the runtime zip only, requirements
+  per runtime as README lists them); whether to tag. Logs: `C:\b\mgl-logs\2026-12-27\`.
 
 ## Earlier: 1.12.5.2, the dead keyboard (2026-12-22)
 

@@ -16,7 +16,7 @@ Data/Magelight/CompassPlus/views/hud/index.html   ← any HTML/CSS/JS, or a Reac
 > **Fallout 4 (the `fo4-port` branch):** an F4SE plugin for Fallout 4 Anniversary 1.11.240, Next-Gen 1.10.984 and
 > Old-Gen 1.10.163, one DLL for all three, flat only (Fallout 4 VR is not supported yet). Manifests, the C API and pages work as on Skyrim; the differences are listed in
 > [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) ("Fallout 4: what has been run"), and Papyrus receives host
-> events through F4SE's external events ([docs/PAPYRUS.md](docs/PAPYRUS.md)). The first release, 1.12.5.1, is an
+> events through F4SE's external events ([docs/PAPYRUS.md](docs/PAPYRUS.md)). The first release, 1.12.5.3, is an
 > alpha: keyboard and mouse only (the gamepad layer is not ported), and ENB, ReShade, upscalers and overlays are untested.
 
 ## Three ways in

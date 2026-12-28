@@ -312,6 +312,28 @@ Copy-Item (Join-Path $PSScriptRoot "interface\fo4\magelightfocus.swf") -Destinat
 Write-Host ""
 Write-Host "BUILD OK" -ForegroundColor Green
 Write-Host ("  DLL:   " + $dll + "  (" + (Get-Item $dll).LastWriteTime + ")")
+# The Papyrus compiler writes the source's full path, the Windows user name and the PC's name into a script's header,
+# which the game does not use: the path becomes the file's name and the other two "Magelight", so no download carries them.
+# Fallout 4's .pex is little-endian: magic, version (2 bytes), game id (2), time (8), then the three as length + bytes.
+function Clear-PexHeader([string]$Path) {
+    $b = [IO.File]::ReadAllBytes($Path)
+    if ($b.Length -lt 22 -or [BitConverter]::ToUInt32($b, 0) -ne 4200055006) { throw "Not a Fallout 4 .pex: $Path" }
+    $at = 16
+    foreach ($i in 1..3) {
+        $at += 2 + [BitConverter]::ToUInt16($b, $at)
+        if ($at + 2 -gt $b.Length) { throw "Unexpected .pex header: $Path" }
+    }
+    $out = New-Object IO.MemoryStream
+    $out.Write($b, 0, 16)
+    foreach ($t in @(([IO.Path]::GetFileNameWithoutExtension($Path) + ".psc"), "Magelight", "Magelight")) {
+        $tb = [Text.Encoding]::ASCII.GetBytes($t)
+        $out.Write([BitConverter]::GetBytes([uint16]$tb.Length), 0, 2)
+        $out.Write($tb, 0, $tb.Length)
+    }
+    $out.Write($b, $at, $b.Length - $at)
+    [IO.File]::WriteAllBytes($Path, $out.ToArray())
+}
+
 # Papyrus tier: compile papyrus\Magelight.psc -> stage\Scripts\Magelight.pex (+ source) with Fallout 4's own compiler
 # (the Creation Kit's). The game folder comes from MAGELIGHT_FO4_DIR, else the game's registry key, else Steam's list
 # of library folders - first hit wins. The base sources (Data\Scripts\Source\Base\Base.zip) are extracted once into the
@@ -384,6 +406,7 @@ if ($pcExe) {
         throw "Papyrus compile failed: $psc (see $pcLog)"
     } else {
         Copy-Item $psc -Destination $pscDir -Force
+        Clear-PexHeader (Join-Path $pexDir "Magelight.pex")
         Write-Host "  Papyrus: Magelight.pex compiled"
     }
 } else {
@@ -473,6 +496,7 @@ if ($Examples) {
                     throw ("Papyrus compile failed: {0} (see {1}){2}" -f $exPsc.FullName, $exLog, $why)
                 }
                 Copy-Item $exPsc.FullName -Destination $pscDir -Force
+                Clear-PexHeader (Join-Path $pexDir ($exPsc.BaseName + ".pex"))
                 Write-Host ("  example {0}: {1}.pex compiled" -f $_.Name, $exPsc.BaseName)
             }
         }
