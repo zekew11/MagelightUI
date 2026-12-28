@@ -83,6 +83,8 @@ The **"added in"** column is the version to put in `minHost` (manifest) /
 
 - **Fixed: no Magelight key worked at the main menu before the first load of a session**, the mod list's (Page Up)
   included, and a page a mod opened there took no mouse clicks. After a load and a return to the main menu they worked.
+  The main menu shows while the game still loads its data; Magelight's keys work once that is done (30 to 40 s after
+  launch on the test PC).
 
 ## 1.12.5.2-fo4 - Not released (the `fo4-port` branch)
 

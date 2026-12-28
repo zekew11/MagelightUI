@@ -1,6 +1,22 @@
 # Handoff: Fallout 4 port, updated 2026-12-27
 
-## Now: 1.12.5.2, the dead keyboard (2026-12-22)
+## Now: 1.12.5.3, keys at the main menu (2026-12-27)
+
+The release candidate. `PlayerControls` gets no input until a world exists, so the main input stage never ran at the
+main menu of a fresh launch: no hotkey, no toggle key, no click on a page. Now it follows `MenuControls` in a round
+with no `PlayerControls` call (`EventPool::MainStageRound`), and a press the main menu dispatches twice counts once
+(`PressOnce`); `tools/eventpool-test` checks both. Deployed to all three instances.
+
+- **NG (18:29-18:32): passes.** Page Up opened the mod list at the main menu before the first load and after a return to
+  it, a pick opened the page; 16 opens and closes; Pip-Boy, console, Pause Menu, quick load. The two 5 s page-thread
+  warnings are MgStackTest's own `json` and `errors` tests (16 of 16 passed).
+- The first NG try (18:25) ended before Magelight started: the main menu shows 30 to 40 s before kGameDataReady.
+- **OG of 1.12.5.2 (18:11-18:14): the dead-keyboard fix holds**, 55 opens and closes; the user confirms the controls.
+- **Left:** the same short run of 1.12.5.3 on OG, an ordinary FO4Net session on AE; then the test settings below are
+  restored and the release is packaged as **1.12.5.3** (step 3 below; README still names 1.12.5.1 as the first release).
+  Logs: `C:\b\mgl-logs\2026-12-27\`.
+
+## Earlier: 1.12.5.2, the dead keyboard (2026-12-22)
 
 **1.12.5.1 has a bug that should stop its release:** after about 30 closed pages in one session the game takes no key
 and no mouse button until it is restarted (the AE run of 17:57-18:22 with FO4Net 0.10.80, dead by its 32nd to 34th

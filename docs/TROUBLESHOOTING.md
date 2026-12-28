@@ -23,6 +23,10 @@ with Backported Archive2 Support System) each passed the in-game kits, Papyrus e
 Magelight was reported incompatible, and no Magelight.log line is written. "Untested" means nobody has run it yet: the right column says what
 Magelight's detection should do there and which log line says so; a report of what really happens is welcome.
 
+A Magelight key that does nothing at the main menu: the menu shows while the game still loads its data, and Magelight
+starts once that is done (30 to 40 s after launch on the test PC). The mod list opens there only when a mod listed a
+page that works at the main menu.
+
 `composite` is `Magelight.json`'s setting (default `auto`). On Fallout 4 the UI pass is the `MagelightOverlay`
 carrier's PostDisplay, which draws into the back buffer; engine mode draws from the entry of
 `BSGraphics::Renderer::Present`, the engine's own call to the swapchain's Present, ahead of every Present hook.
