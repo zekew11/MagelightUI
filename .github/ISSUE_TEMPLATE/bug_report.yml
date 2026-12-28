@@ -7,24 +7,38 @@ body:
     attributes:
       value: |
         **Blank page / nothing renders?** Work through the six-step list in
-        [TROUBLESHOOTING.md](https://github.com/Severause/MagelightUI/blob/main/docs/TROUBLESHOOTING.md)
+        [TROUBLESHOOTING.md](https://github.com/zekew11/MagelightUI/blob/fo4-port/docs/TROUBLESHOOTING.md)
         first — most reports are one of those. Include what step you reached below.
+
+        **Playing Skyrim?** Report it to [Severause's Magelight UI](https://github.com/Severause/MagelightUI/issues): this is
+        the Fallout 4 port.
   - type: input
     id: version
     attributes:
       label: Magelight version
-      description: First line of Magelight.log ("Magelight vX.Y.Z"), or the version in the name of the zip you installed.
-      placeholder: X.Y.Z
+      description: First line of Magelight.log ("Magelight v1.12.5.3 loading"), or the version in the name of the zip you installed.
+      placeholder: 1.12.5.3
     validations:
       required: true
   - type: dropdown
     id: game
     attributes:
-      label: Game
+      label: Fallout 4 version
+      description: The fourth line of Magelight.log names it (AE, NG or OG). Other versions, and Fallout 4 VR, are not supported.
       options:
-        - Skyrim SE/AE (flat)
-        - Skyrim VR
+        - Anniversary (AE) 1.11.240
+        - Next-Gen (NG) 1.10.984
+        - Old-Gen (OG) 1.10.163
+        - Another version
       multiple: false
+    validations:
+      required: true
+  - type: input
+    id: f4se
+    attributes:
+      label: F4SE version
+      description: The same line of Magelight.log, or the first line of f4se.log.
+      placeholder: 0.7.9
     validations:
       required: true
   - type: textarea
@@ -37,19 +51,20 @@ body:
   - type: textarea
     id: log
     attributes:
-      label: Magelight.log excerpt
-      description: My Games\Skyrim Special Edition\SKSE\Magelight.log (Skyrim VR\... for VR) — the lines from the session where it happened. The log names the mod and view for most failures.
-      render: text
+      label: Magelight.log
+      description: Documents\My Games\Fallout4\F4SE\Magelight.log, copied before you start the game again (each launch overwrites it). Drag the whole file in here, or paste the lines from when it happened. If there is no such file, say so and attach f4se.log from the same folder.
+    validations:
+      required: true
   - type: input
     id: cohabitants
     attributes:
       label: Other UI hosts or overlays installed?
-      description: Other Ultralight-based UI hosts, SkyrimUpscaler/DLSS Frame Gen, ENB, Community Shaders — coexistence is a tested feature, so say if one of these is present.
-      placeholder: ENB 0.5, Community Shaders
+      description: ENB, ReShade, an upscaler or frame generation mod, the Steam overlay, RTSS, or another UI framework. None of these has been tested on Fallout 4 yet, so say which you use, or "none".
+      placeholder: ENB, ReShade
   - type: checkboxes
     id: checks
     attributes:
       label: Before filing
       options:
         - label: I read TROUBLESHOOTING.md and this is not one of the six usual causes.
-        - label: The log excerpt above is from a session where the problem actually happened.
+        - label: The log above is from a session where the problem actually happened.

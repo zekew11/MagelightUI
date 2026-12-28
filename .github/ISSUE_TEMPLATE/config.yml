@@ -1,8 +1,11 @@
 blank_issues_enabled: true
 contact_links:
   - name: Blank page? Start here
-    url: https://github.com/Severause/MagelightUI/blob/main/docs/TROUBLESHOOTING.md
+    url: https://github.com/zekew11/MagelightUI/blob/fo4-port/docs/TROUBLESHOOTING.md
     about: The six-step list covers most "nothing renders" reports — please run through it first.
   - name: Documentation index
-    url: https://github.com/Severause/MagelightUI#readme
+    url: https://github.com/zekew11/MagelightUI#readme
     about: Manifest, Papyrus, C++ and SDK docs are linked from the README's Documentation section.
+  - name: Playing Skyrim?
+    url: https://github.com/Severause/MagelightUI/issues
+    about: This is the Fallout 4 port. Skyrim SE, AE and VR problems go to Severause's Magelight UI.
