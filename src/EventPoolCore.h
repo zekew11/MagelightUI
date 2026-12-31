@@ -10,6 +10,7 @@
 // The sticks' events have a pool of their own, of 6 (adder 2268427), which works the same way.
 // Raw addresses, no engine headers; the caller guards the reads (SEH). One input dispatch at a time.
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 
@@ -85,6 +86,43 @@ namespace Magelight::EventPool
 
     private:
         bool playerRan_ = false, done_ = false;
+    };
+
+    // Which receiver's call the pad stage runs ahead of: the first one after the devices were polled. In every frame
+    // the engine polls, then walks PlayerControls, then later MenuControls (0.3f), but at a fresh launch's main menu
+    // PlayerControls is not called. Ahead of MenuControls alone, the game acted on every trigger and button a page
+    // held (2026-12-30). With no poll ever counted (its hook failed) the stage runs ahead of MenuControls.
+    class PadStageRound
+    {
+    public:
+        void Polled() { polls_.fetch_add(1); }
+
+        bool BeforePlayerControls() { return Take(); }
+        bool BeforeMenuControls() { return polls_.load() == 0 || Take(); }
+
+        // Each event goes through the stage once: a receiver's batch starts where its own last one ended, so the two
+        // can overlap, and the main menu dispatches one batch twice (0.3b). `time` is the queue's count.
+        bool Fresh(std::uint32_t time)
+        {
+            if (any_ && last_ - time < kBatch) return false;
+            any_ = true;
+            last_ = time;
+            return true;
+        }
+
+    private:
+        bool Take()
+        {
+            const std::uint32_t now = polls_.load();
+            if (now == taken_) return false;
+            taken_ = now;
+            return true;
+        }
+
+        static constexpr std::uint32_t kBatch = 256;   // as PressOnce's
+        std::atomic<std::uint32_t> polls_{ 0 };
+        std::uint32_t taken_ = 0, last_ = 0;           // the input dispatch, one at a time
+        bool any_ = false;
     };
 
     // The main menu dispatches one batch twice (0.3b), so a press left in it comes again: the toggle key would open the

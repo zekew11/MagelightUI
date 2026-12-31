@@ -1548,13 +1548,15 @@ namespace Magelight::Game
         }
     }
 
-    void SuspendControls(bool suspend, bool withFighting)
+    // Fighting always: the focus menu's context maps the mouse's buttons to its own events, but not the pad's triggers,
+    // X and RB, which stay PrimaryAttack, SecondaryAttack, ReadyWeapon and Melee (2026-12-30).
+    void SuspendControls(bool suspend, bool /*withFighting*/)
     {
         if (!Controls().ok) return;
         const std::uintptr_t mgr = Singleton(Controls().managerSlot);
         if (!mgr) return;
         if (suspend) {
-            const std::uint32_t bits = kHeldEvents | (withFighting ? kFighting : 0u);
+            const std::uint32_t bits = kHeldEvents | kFighting;
             const std::uint32_t add = bits & ~s_taken;
             if (!add || !TakeLayer(mgr)) return;
             if (EnableUser(mgr, add, false)) s_taken |= add;
@@ -1652,9 +1654,9 @@ namespace Magelight::Game
     // ── Input (Phase 3: the receivers' hooks and MenuCursor; the keyboard mute; the pad, Phase 5) ──────
     //
     // Fallout 4 has no event source on the device manager (0.3): each frame it hands one InputEvent queue to each
-    // receiver's PerformInputProcessing (vtable slot 0), in the order MenuControls > UI > PlayerControls >
-    // PlayerCamera. The pad stage runs inside MenuControls' call, before it: ahead of every game handler, F4SE's too,
-    // as Skyrim's prepended sink. The main stage runs after PlayerControls' call, as Skyrim's appended sink (after the
+    // receiver's PerformInputProcessing (vtable slot 0): the poll, then PlayerControls, then MenuControls > UI (0.3f).
+    // The pad stage runs inside the first of the two calls after a poll, before it (EventPool::PadStageRound): ahead of
+    // every game handler, F4SE's too, as Skyrim's prepended sink. The main stage runs after PlayerControls' call, as Skyrim's appended sink (after the
     // game's own handling), or after MenuControls' while no world exists (EventPool::MainStageRound). Both on whichever thread the input job lands on (0.3: job threads in game, main in menus).
 
     namespace
@@ -1798,6 +1800,7 @@ namespace Magelight::Game
         // returns its type at a later batch: the slot is one of a fixed pool, lost for good otherwise (EventPoolCore.h).
         EventPool::Ledger s_lentEvents;   // the input dispatch, one at a time
         EventPool::MainStageRound s_mainRound;   // as above
+        EventPool::PadStageRound s_padRound;     // as above: the pad stage
         EventPool::PressOnce s_keyPresses;       // as above: the main stage's keyboard presses
 
         bool PressSeenBefore(std::uintptr_t ev, const RawEvent& r) noexcept
@@ -1884,6 +1887,7 @@ namespace Magelight::Game
         void Hook_PadPoll(void* handler, float dt)
         {
             s_origPadPoll(handler, dt);
+            s_padRound.Polled();
             bool state = false;
             std::uint32_t buttons = 0;
             std::uint64_t sticks = 0;
@@ -1954,16 +1958,17 @@ namespace Magelight::Game
                 // swallow after the mute is the seam's own and runs either way, or that key opens the Pause Menu.
                 const bool hostBatch = GameHost::BeginInputBatch(stage, head == nullptr);
                 const bool padStage = stage == GameHost::InputStage::kPad;
-                if (padStage) {
-                    if (const int n = GiveBackEvents(reinterpret_cast<std::uintptr_t>(head))) NoteGivenBack(n);
-                }
                 if (!hostBatch && !padStage) return;
                 auto ev = reinterpret_cast<std::uintptr_t>(head);
                 for (int i = 0; ev && i < kMaxEvents; ++i) {
                     RawEvent r;
                     if (!ReadEvent(ev, r)) break;
                     if (!padStage && PressSeenBefore(ev, r)) { ev = r.next; continue; }
-                    if (padStage) CheckPadState(r);
+                    if (padStage) {
+                        std::uint32_t time = 0;
+                        if (ReadU32(ev + EventPool::kTime, time) && !s_padRound.Fresh(time)) { ev = r.next; continue; }
+                        CheckPadState(r);
+                    }
                     const bool swallow = padStage && SwallowAfterUnmute(r);
                     if (swallow || (hostBatch && GameHost::OnInputEvent(stage, Translate(r))))
                         DropEvent(ev, r.type);
@@ -1976,13 +1981,25 @@ namespace Magelight::Game
 
         void Hook_MenuControlsPerform(void* receiver, void* head)
         {
-            RunStage(GameHost::InputStage::kPad, head);
+            // Here and not in the pad stage: only an event from before MenuControls' own batch has been through both.
+            if (const int n = GiveBackEvents(reinterpret_cast<std::uintptr_t>(head))) {
+                try { NoteGivenBack(n); } catch (...) {}
+            }
+            if (s_padRound.BeforeMenuControls()) RunStage(GameHost::InputStage::kPad, head);
             s_origMenuControls(receiver, head);
             if (s_mainRound.AfterMenuControls()) RunStage(GameHost::InputStage::kMain, head);
         }
 
         void Hook_PlayerControlsPerform(void* receiver, void* head)
         {
+            if (s_padRound.BeforePlayerControls()) {
+                static bool s_noted = false;   // the input dispatch, one at a time
+                if (!s_noted) {
+                    s_noted = true;
+                    try { MgLog::info("Magelight: input - PlayerControls comes first after a poll: the pad stage runs before it"); } catch (...) {}
+                }
+                RunStage(GameHost::InputStage::kPad, head);
+            }
             s_origPlayerControls(receiver, head);
             if (s_mainRound.AfterPlayerControls()) RunStage(GameHost::InputStage::kMain, head);
         }
@@ -2080,7 +2097,7 @@ namespace Magelight::Game
         }
         s_installed = true;
         InstallPadPoll();
-        MgLog::info("Magelight: input - the pad stage runs before MenuControls, the main stage after PlayerControls, "
+        MgLog::info("Magelight: input - the pad stage runs before the first receiver after a poll, the main stage after PlayerControls, "
                     "or after MenuControls while no world exists");
         return true;
     }

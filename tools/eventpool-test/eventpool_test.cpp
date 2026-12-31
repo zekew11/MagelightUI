@@ -237,6 +237,38 @@ int main()
         Check(r.AfterMenuControls(), "PlayerControls stops: MenuControls takes over a round later");
     }
     {
+        P::PadStageRound r;
+        Check(r.BeforeMenuControls() && r.BeforeMenuControls() && !r.BeforePlayerControls(),
+              "no poll counted (its hook failed): the pad stage runs ahead of MenuControls");
+        bool ok = true;
+        for (int i = 0; i < 5; ++i) { r.Polled(); ok = ok && r.BeforePlayerControls() && !r.BeforeMenuControls(); }
+        Check(ok, "in game: ahead of PlayerControls, once a poll");
+        for (int i = 0; i < 5; ++i) { r.Polled(); ok = ok && r.BeforeMenuControls() && !r.BeforeMenuControls(); }
+        Check(ok, "no world: ahead of MenuControls, once though it is called twice");
+        r.Polled();
+        ok = r.BeforeMenuControls();
+        r.Polled();
+        Check(ok && r.BeforePlayerControls() && !r.BeforeMenuControls(), "MenuControls first for a round: still ahead of both");
+        Check(r.Fresh(0) && r.Fresh(1) && !r.Fresh(0) && !r.Fresh(1) && r.Fresh(2), "an event in both receivers' batches: once");
+        P::PadStageRound w;
+        Check(w.Fresh(0xFFFFFFFF) && w.Fresh(0) && !w.Fresh(0xFFFFFFFF), "the count wrapping round, once each");
+    }
+    {   // The 2026-12-30 bug: the button a page holds, as PlayerControls reads it in the frame's own order.
+        auto playerSees = [](bool oldWay) {
+            Event e{};
+            e.type = kButton;
+            P::PadStageRound r;
+            P::Ledger l;
+            r.Polled();
+            if (!oldWay && r.BeforePlayerControls()) l.Take(At(&e));
+            const bool seen = e.type == kButton;
+            if (r.BeforeMenuControls()) l.Take(At(&e));
+            return seen;
+        };
+        Check(playerSees(true), "control: ahead of MenuControls alone, the game reads the page's button");
+        Check(!playerSees(false), "ahead of the first receiver, it does not");
+    }
+    {
         P::PressOnce p;
         Check(!p.Repeated(0) && p.Repeated(0), "the first press of all counts, its second dispatch does not");
         Check(!p.Repeated(5) && !p.Repeated(6) && p.Repeated(5) && p.Repeated(6), "two presses in a batch dispatched twice");

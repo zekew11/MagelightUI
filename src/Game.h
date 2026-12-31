@@ -177,7 +177,7 @@ namespace Magelight::Game
 
     /// Suspends (true) or gives back (false) the game controls UI mode holds: movement, looking, activate, the
     /// menus, the camera; fighting too when withFighting (no focus menu, whose menu context keeps attack and block
-    /// from the game otherwise). The suspend takes only the controls that are on, and the give-back turns on only
+    /// from the game otherwise; Fallout 4 always takes it). The suspend takes only the controls that are on, and the give-back turns on only
     /// what it took, so a control another mod turned off stays off. It never bakes into a save.
     void SuspendControls(bool suspend, bool withFighting);
 

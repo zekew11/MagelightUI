@@ -1,6 +1,6 @@
 # Handoff: Fallout 4 port, updated 2026-12-30
 
-## Phase 5, the gamepad: 1.12.5.4, run on AE, NG and OG next (2026-12-30)
+## Phase 5, the gamepad: 1.12.5.5, a fix from the NG run, to be run on all three (2026-12-30)
 
 The user bought a controller. The shared layer (`GamepadCore.h`, the pad stage, `GamepadScript.h`) was already there;
 new is Fallout 4's half (docs/FO4_RESEARCH.md 0.3e):
@@ -22,6 +22,13 @@ the list and the page at the main menu; two B closes with the controls held unti
 walks after, the outline, scroll and pointer behave, B did nothing in the game (whether the pointer jumps after the
 mouse: asked again). Not covered: LT, RT, RB, X, Y, a button after the reconnect, many B closes. Log:
 `C:\b\mgl-logs\2026-12-30\Magelight-ae-1.12.5.4.log`.
+
+**NG run of 1.12.5.4 (16:44-16:48): failed.** The triggers and buttons acted in the game behind the page; the sticks
+did not. The rest worked by the log: state read right, ten B closes, buttons after a reconnect, the Pip-Boy and the
+Pause Menu. Cause (docs/FO4_RESEARCH.md 0.3f, the same on AE, where those buttons were not pressed): `PlayerControls`
+reads the input before `MenuControls`, and the pad stage ran ahead of the second only. 1.12.5.5 runs it ahead of the
+first after each poll, and holds Fighting on the input layer (watch for a weapon put away as a page opens). Log:
+`C:\b\mgl-logs\2026-12-30\Magelight-ng-1.12.5.4.log`. A run must show `PlayerControls comes first after a poll`.
 
 The run (pad connected before the launch, Gamepad enabled in the game's settings):
 1. Main menu, a minute's wait: LB + Start opens the mod list; d-pad and A pick "Gamepad test"; B closes it.
@@ -226,7 +233,7 @@ spike found). The project rules are in `CLAUDE.md`.
 | 2 rendering | done 2026-12-05 |
 | 3 UI mode, menus and cursor | done 2026-12-06 (a script-opened menu over a page not testable by hand) |
 | 4 keyboard, text and IME | done 2026-12-06 (the Japanese IME not run: user skipped it) |
-| 5 gamepad | built 2026-12-30 (1.12.5.4), run on AE; NG and OG next |
+| 5 gamepad | built 2026-12-30; 1.12.5.5 fixes the NG run's leak, to be run on all three |
 | 6 main-menu and loading-screen pages | done 2026-12-06 |
 | 7 Papyrus, manifest, sounds and messages | done 2026-12-06 |
 | D7 events to Papyrus | done 2026-12-06 (F4SE external events) |
@@ -497,7 +504,7 @@ In game and working (runs of 2026-12-05):
   consumes.
 
 - **Controls (3c):** one `BSInputEnableManager` layer (0.5), taken at the first hold and kept, turns off
-  movement, look, activate, menu, POV, sneak, Pip-Boy, zoom, jump, VATS (and fighting without a focus menu); the
+  movement, look, activate, menu, POV, sneak, Pip-Boy, zoom, jump, VATS and fighting; the
   give-back turns on exactly those. Run 2026-12-05: attack and zoom stopped under a page, everything came back after
   Escape and after quick F7 toggles. A load with a page open cannot be made by hand (F9 and the console are keys the
   mute keeps from the game, as it should); `ForceExitUIMode` at the load boundary and the load's own layer reset

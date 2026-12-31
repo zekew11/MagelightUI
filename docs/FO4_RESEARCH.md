@@ -218,7 +218,8 @@ practice see input dispatched on main, but the code cannot rely on that.
 **Order.** In every steady frame: `MenuControls > UI > PlayerControls > PlayerCamera`. `PlayerCamera` only runs in
 game, and `PlayerControls` only once a world exists (it also runs at the main menu after the first load). Around a
 menu opening, a round sometimes logged as `PlayerControls > MenuControls > UI`. The heuristic splits rounds on the
-first repeated receiver, so this is probably a split round, not a second order: treat it as unverified. Poll ran
+first repeated receiver, so the log cannot tell where a round starts. **Read from the code since (0.3f): the round
+starts at the poll, and `PlayerControls` comes first.** Poll ran
 once per frame per device (150 / 5 s, matching the 0.2 frame rate).
 
 **Events.** Keyboard is device 0, mouse device 1. A `ButtonEvent`'s `idCode` is the Windows virtual-key code
@@ -250,7 +251,7 @@ oddities:
 **Answers to the plan's questions:**
 - *Event source or receiver to hook?* Receivers, at `PerformInputProcessing` (slot 0), or the handler lists inside
   `MenuControls` / `PlayerControls`. There is no event source.
-- *A sink ahead of MenuControls and PlayerControls?* Yes: `MenuControls` is the first receiver. A hook on its
+- *A sink ahead of MenuControls and PlayerControls?* Yes, but `MenuControls` is not the first receiver, as this said until 0.3f. A hook on its
   `PerformInputProcessing` sees each frame's whole queue before any game handler, before F4SE's handlers, and
   before the camera. This is the place for the gamepad router (GamepadSink's role).
 - *Keyboard device class and Poll?* `BSPCKeyboardDevice`, vtable id 553595, Poll at slot 1.
@@ -502,6 +503,17 @@ applied: pressed only with the menu closed); the console at the end. No faults.
 - Pause and freeze: `UI +0x1E0` is the pause count, `+0x1EC` / `+0x1F0` the two freeze counts (confirmed).
 - Not done here (Phase 3): the cursor pin against CursorMenu's kHide when another menu opens (the Pause Menu opening
   over ours sent CursorMenu no kHide: it stayed up; the console, the Pip-Boy and others over ours are untested), and keeping Escape from the game.
+
+### 0.3f The order within a frame (2026-12-30)
+
+NG run of 1.12.5.4: with a page holding the pad, the triggers and buttons still acted in the game; the sticks did not.
+Read from AE's code: a receiver gets the queue by a call of 2268421 (receiver +0x08 is the count it read up to). Two of
+the three callers of the device poll (2268382), 2228917 and 2228927, walk `PlayerControls` (singleton 4799306) right
+after it. `MenuControls` (4796375), `MenuCursor` and `UI` are walked later, by 2227547, 2227631 and 2228917. So
+`PlayerControls` reads new events first, and a stage ahead of `MenuControls` alone takes them out too late. The
+input-enable layer hid it for what it turns off (movement, look, jump, VATS), not for Fighting. The pad stage now runs
+ahead of the first of the two after each poll, and Fighting is held too. Two receivers ahead of both are not covered:
+the console's hotkey manager and `HUDDataModel`.
 
 ## 0.5 Controls
 
