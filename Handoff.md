@@ -32,7 +32,9 @@ first after each poll, and holds Fighting on the input layer (watch for a weapon
 
 **NG run of 1.12.5.5 (16:55-16:58): passed.** Every pad button pressed on the page, nothing reached the game (the user);
 the order line is there, no warning or fault, all buttons back in the game after the close, an LT held across a page
-released in the game. Asked, not answered yet: whether the weapon stays drawn. AE (short check) and OG (full run) next.
+released in the game. The weapon stays drawn. **AE run of 1.12.5.5 (16:59-17:01):** the same by its log (every pad
+button on the page, all back in the game after it, no warning; `Magelight-ae-1.12.5.5.log`); the user reported nothing
+wrong. OG (full run) next.
 Log: `C:\b\mgl-logs\2026-12-30\Magelight-ng-1.12.5.5.log`.
 
 The run (pad connected before the launch, Gamepad enabled in the game's settings):
@@ -238,7 +240,7 @@ spike found). The project rules are in `CLAUDE.md`.
 | 2 rendering | done 2026-12-05 |
 | 3 UI mode, menus and cursor | done 2026-12-06 (a script-opened menu over a page not testable by hand) |
 | 4 keyboard, text and IME | done 2026-12-06 (the Japanese IME not run: user skipped it) |
-| 5 gamepad | built 2026-12-30; 1.12.5.5 fixes the NG run's leak, passed on NG; AE and OG next |
+| 5 gamepad | built 2026-12-30; 1.12.5.5 fixes the NG run's leak, run on NG and AE; OG next |
 | 6 main-menu and loading-screen pages | done 2026-12-06 |
 | 7 Papyrus, manifest, sounds and messages | done 2026-12-06 |
 | D7 events to Papyrus | done 2026-12-06 (F4SE external events) |
