@@ -11,7 +11,8 @@ new is Fallout 4's half (docs/FO4_RESEARCH.md 0.3e):
 - `tools/gamepad-test/ingame/MgPadTest`: a test page, navigation style and cursor mode (F8, or the mod list).
 
 Passed: the build, check_stage, cursorscale-, eventpool-, gamepad-, launcher-, pagecore- and gamepad-page-test (the
-last on the fiber and the page thread too). The other desktop tools were not re-run.
+last on the fiber and the page thread too). On 1.12.5.6 all 30 test tools passed, plain, on the fiber and on the page
+thread, and `stack_probe` with guarantees of 0 and 64 KB (bench-test and the desktop harness are not pass/fail: not run).
 
 Deployed to all three instances with test settings: MgPadTest added, `launcher.padChord` LB + Start, `gamepad.trace`.
 The settings before: `C:\b\mgl-logs\2026-12-30\backup-{AE,NG,OG}\Magelight.json`.
