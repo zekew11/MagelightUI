@@ -43,8 +43,9 @@ connect and a disconnect every frame: OG polls a second handler, without a pad, 
 
 **OG run of 1.12.5.6 (17:09-17:13): passed**, the full run ("everything worked"). Two handlers polled, one with the pad;
 one disconnect, the user's own; twelve B closes in game, one of them after the reconnect; no error.
-Log: `Magelight-og-1.12.5.6.log`. OG's settings are back and MgPadTest is gone from it. AE and NG have 1.12.5.6 too,
-still with the test settings, for a short check of this build (a few buttons, a reconnect, B).
+Log: `Magelight-og-1.12.5.6.log`. OG's settings are back and MgPadTest is gone from it. **NG's short check of 1.12.5.6 (17:28): passed** (one handler, the buttons,
+a reconnect, A and B after it; `Magelight-ng-1.12.5.6.log`), its settings back and MgPadTest gone. AE has 1.12.5.6 with
+the test settings, for the same check.
 
 The run (pad connected before the launch, Gamepad enabled in the game's settings):
 1. Main menu, a minute's wait: LB + Start opens the mod list; d-pad and A pick "Gamepad test"; B closes it.
@@ -248,7 +249,7 @@ spike found). The project rules are in `CLAUDE.md`.
 | 2 rendering | done 2026-12-05 |
 | 3 UI mode, menus and cursor | done 2026-12-06 (a script-opened menu over a page not testable by hand) |
 | 4 keyboard, text and IME | done 2026-12-06 (the Japanese IME not run: user skipped it) |
-| 5 gamepad | done 2026-12-30 (1.12.5.6): run on OG; AE and NG ran 1.12.5.5 |
+| 5 gamepad | done 2026-12-30 (1.12.5.6): run on OG; and NG; AE ran 1.12.5.5 |
 | 6 main-menu and loading-screen pages | done 2026-12-06 |
 | 7 Papyrus, manifest, sounds and messages | done 2026-12-06 |
 | D7 events to Papyrus | done 2026-12-06 (F4SE external events) |
