@@ -15,7 +15,7 @@ letter (`I`, `W`, `E`) and the thread id.
 ## Fallout 4 (the `fo4-port` branch): what has been run
 
 On Fallout 4 the log is `Documents\My Games\Fallout4\F4SE\Magelight.log`; line one names the build with four
-numbers (`Magelight v1.12.5.3 loading`), and the lines after it name the
+numbers (`Magelight v1.12.5.6 loading`), and the lines after it name the
 runtime (`Fallout 4 AE 1.11.240.0, F4SE 0.7.9.0`, `NG`, `OG`). Runs are on one PC (3440x1440, Windows 10): the table below on
 AE 1.11.240 with F4SE 0.7.9; Next-Gen 1.10.984 (F4SE 0.7.2) and Old-Gen 1.10.163 (F4SE 0.6.23, a downgraded install
 with Backported Archive2 Support System) each passed the in-game kits, Papyrus events, a quick load and the `ui`,

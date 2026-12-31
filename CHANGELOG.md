@@ -79,7 +79,7 @@ The **"added in"** column is the version to put in `minHost` (manifest) /
 | 0.11.0 | — | Sessions / manifest docs |
 | 0.10.0 | — | API v4 (`MagelightApi4`): per-mod registration, texture images, UI mode, events |
 
-## 1.12.5.6-fo4 - Not released (the `fo4-port` branch)
+## 1.12.5.6-fo4 - 2026-12-30: controllers (the `fo4-port` branch)
 
 - **Controllers.** The gamepad layer (1.6.0) works on Fallout 4: a page whose mod opted in is driven with the pad, by
   focus or with a stick cursor, and `QueryCapability("gamepad")` is 1. While the page holds the pad the game sees none
@@ -89,6 +89,7 @@ The **"added in"** column is the version to put in `minHost` (manifest) /
 - Attacking is off while any page holds UI mode, as movement and looking were: a controller's triggers fired the weapon
   behind a page that does not take the pad.
 - Known: on Old-Gen a DualShock 4 the game reads natively is not covered.
+- Still an alpha: run on one PC; ENB, ReShade, upscalers, frame generation and overlays are untested.
 
 ## 1.12.5.3-fo4 - 2026-12-27: the first alpha (the `fo4-port` branch)
 

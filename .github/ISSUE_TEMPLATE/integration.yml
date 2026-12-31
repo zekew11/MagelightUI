@@ -33,4 +33,4 @@ body:
     id: version
     attributes:
       label: Magelight version
-      placeholder: 1.12.5.3
+      placeholder: 1.12.5.6

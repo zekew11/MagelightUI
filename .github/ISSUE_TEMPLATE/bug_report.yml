@@ -16,8 +16,8 @@ body:
     id: version
     attributes:
       label: Magelight version
-      description: First line of Magelight.log ("Magelight v1.12.5.3 loading"), or the version in the name of the zip you installed.
-      placeholder: 1.12.5.3
+      description: First line of Magelight.log ("Magelight v1.12.5.6 loading"), or the version in the name of the zip you installed.
+      placeholder: 1.12.5.6
     validations:
       required: true
   - type: dropdown
