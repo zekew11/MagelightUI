@@ -150,8 +150,8 @@ F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* f4se)
   `AddPageRoot` refuses `Data\F4SE` and `Data\F4SE\Plugins` where Skyrim's refuses the SKSE folders.
 - **Hotkeys** are refused over any menu that takes input (the Pip-Boy, terminals, containers, the console), not
   only over the ones that pause, since most of Fallout 4's do not.
-- **The mod list** opens with the toggle key only: no gamepad chord, and no pad in the open list, until the gamepad
-  layer is ported. **readFolders** refuses `F4SE` and `F4SE\Plugins` as Skyrim's refuses the SKSE folders.
+- **The gamepad layer**, and the mod list's pad chord with it, work from 1.12.5.6; before it
+  `QueryCapability("gamepad")` is 0. **readFolders** refuses `F4SE` and `F4SE\Plugins` as Skyrim's refuses the SKSE folders.
 
 ## The rules that bite
 

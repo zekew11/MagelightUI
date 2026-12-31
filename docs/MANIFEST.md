@@ -160,8 +160,7 @@ view `"launcher"` and it gets a row in the host's mod list:
   layer's names for the buttons and triggers; `TROUBLESHOOTING.md` lists them); it opens the list, and B closes it. The pad chord's button
   press is kept from the game, but the held control's own press reaches it, so the player should hold one that does
   little alone. With `"toggleKey": 0` and no chord, nothing opens the list.
-  **Fallout 4:** no gamepad yet (the layer is not ported): no pad chord, so the toggle key is the list's only way in,
-  and the open list takes keyboard and mouse only.
+  **Fallout 4:** the pad chord and the pad in the open list work from 1.12.5.6; before it, keyboard and mouse only.
 - **At the main menu** the list shows only the views that are main-menu pages (`"mainMenu": true`), since no other
   page opens there. With none, the key does nothing there.
 - **A view your plugin creates** is listed with `SetViewLauncherEntry` instead (`docs/CPP.md`, "The mod list"),

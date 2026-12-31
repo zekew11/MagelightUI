@@ -86,12 +86,11 @@
 //    drains until the queue is empty): wait for a later frame some other way.
 //  - Papyrus scripts receive host events through F4SE's external events
 //    ("Magelight_<Event>"), not ModEvents (docs/PAPYRUS.md).
-//  - No gamepad layer yet: QueryCapability("gamepad") is 0, and
-//    SetViewGamepad is accepted but no pad reaches a page.
-//  - The mod list (SetViewLauncherEntry, 1.11.0) opens with the host's
-//    toggle key only: Magelight.json's launcher.padChord does nothing until
-//    the gamepad layer exists. A Papyrus row's open event is the external
-//    event Magelight_LauncherOpen.
+//  - The gamepad layer works from build 1.12.5.6. Before it
+//    QueryCapability("gamepad") is 0, SetViewGamepad is accepted but no pad
+//    reaches a page, and Magelight.json's launcher.padChord does nothing.
+//  - In the mod list (SetViewLauncherEntry, 1.11.0) a Papyrus row's open
+//    event is the external event Magelight_LauncherOpen.
 //  - readFolders (1.12.0) refuses F4SE and F4SE\Plugins as Skyrim's refuses
 //    the SKSE folders.
 //

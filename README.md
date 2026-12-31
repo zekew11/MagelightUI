@@ -23,7 +23,8 @@ Data/Magelight/CompassPlus/views/hud/index.html   ← any HTML/CSS/JS, or a Reac
 
 - **Runs on** Anniversary 1.11.240, Next-Gen 1.10.984 and Old-Gen 1.10.163, one DLL for all three
   ([requirements](#requirements)). Fallout 4 VR is not supported.
-- **Keyboard and mouse only.** A controller still plays the game, but cannot drive a page yet.
+- **Controllers** drive a page whose mod opted in, and the mod list: tested with an Xbox controller on all three
+  versions. Other controllers are untested.
 - **Untested:** ENB, ReShade, upscalers, frame generation and overlays.
   [What has been run](docs/TROUBLESHOOTING.md#fallout-4-the-fo4-port-branch-what-has-been-run) lists each, and what the
   log should say.

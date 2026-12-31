@@ -425,7 +425,7 @@ a log line.
 | 2 Rendering | M | Small if the thread model matches. L if not. |
 | 3 UI mode / menus / cursor | L | ActionScript 3 SWF, menus, controls rewrite. |
 | 4 Keyboard / text | M | |
-| 5 Gamepad | M | |
+| 5 Gamepad | M | Done 2026-12-30 (1.12.5.6), run with an Xbox pad on AE, NG and OG. |
 | 6 Main-menu / loading pages | S–M | Depends on Phase 0.2. |
 | 7 Papyrus / sounds | M | |
 | 8 Compatibility | M | |

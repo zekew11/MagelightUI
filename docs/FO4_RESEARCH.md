@@ -369,7 +369,7 @@ front +0x1480, back +0x1488, count +0x1490, under a lock at +0x1478.
 
 ### 0.3e The gamepad (read from AE 1.11.240's code, 2026-12-30)
 
-Read, not yet run with a pad. The vtable ids below resolve on all three runtimes.
+Read, then run with an Xbox pad on all three runtimes (2026-12-30). The vtable ids below resolve on all three runtimes.
 - **The device manager polls a `BSPCGamepadDeviceHandler`** (vtable 503682, Poll slot 1), pad or no pad. It holds the
   pad's index at +0x0C (-1: none), connected at +0xAC (`IsConnected`, slot 3, reads both) and the device at +0xB0. With
   no pad its Poll looks for one (slot 14), frees the old device and makes a `BSPCGamepadDevice` (vtable 1194768, 0x108
@@ -385,8 +385,8 @@ Read, not yet run with a pad. The vtable ids below resolve on all three runtimes
   a few frames (`tools/eventpool-test`).
 - **OG also has a `BSPCOrbisGamepadDevice`** (vtable 1540322, a DualShock 4 read natively): its state's place is not
   known, so Magelight reads none from it; its events should pass as any pad's.
-- **OG polls two handlers of this vtable a frame** (OG run of 1.12.5.5, 2026-12-30: inferred from a connect and a
-  disconnect in every frame, 6005 of each, while the game's own pad events came as usual). The pad is read from the
+- **OG polls two handlers of this vtable a frame** (seen in the 2026-12-30 runs: a connect and a disconnect
+  in every frame, then `gamepad handler 1 polled (.., with a pad)` and `handler 2 polled (.., no pad)`). The pad is read from the
   handler that has one (`Gamepad::PadSource`); the log names each handler polled.
 - NG and OG are encrypted on disk, so the offsets are checked in game: the device must point back at its handler, and
   the first button pressed must be in the state read (`gamepad state read` in the log, a warning if not).
