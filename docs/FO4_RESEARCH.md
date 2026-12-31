@@ -385,6 +385,9 @@ Read, not yet run with a pad. The vtable ids below resolve on all three runtimes
   a few frames (`tools/eventpool-test`).
 - **OG also has a `BSPCOrbisGamepadDevice`** (vtable 1540322, a DualShock 4 read natively): its state's place is not
   known, so Magelight reads none from it; its events should pass as any pad's.
+- **OG polls two handlers of this vtable a frame** (OG run of 1.12.5.5, 2026-12-30: inferred from a connect and a
+  disconnect in every frame, 6005 of each, while the game's own pad events came as usual). The pad is read from the
+  handler that has one (`Gamepad::PadSource`); the log names each handler polled.
 - NG and OG are encrypted on disk, so the offsets are checked in game: the device must point back at its handler, and
   the first button pressed must be in the state read (`gamepad state read` in the log, a warning if not).
 

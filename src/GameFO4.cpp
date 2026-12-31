@@ -1884,6 +1884,24 @@ namespace Magelight::Game
             }
         }
 
+        Gamepad::PadSource s_padSource;   // the device poll, one at a time
+
+        // Which handlers the game polls, each once: one on AE, two on OG (0.3e).
+        void NotePadHandler(void* handler, bool connected) noexcept
+        {
+            static void* s_seen[4] = {};
+            for (void*& h : s_seen) {
+                if (h == handler) return;
+                if (h) continue;
+                h = handler;
+                try {
+                    MgLog::info("Magelight: gamepad handler {} polled ({:p}, {})", &h - s_seen + 1, handler,
+                                connected ? "with a pad" : "no pad");
+                } catch (...) {}
+                return;
+            }
+        }
+
         void Hook_PadPoll(void* handler, float dt)
         {
             s_origPadPoll(handler, dt);
@@ -1892,6 +1910,8 @@ namespace Magelight::Game
             std::uint32_t buttons = 0;
             std::uint64_t sticks = 0;
             const bool connected = ReadPad(reinterpret_cast<std::uintptr_t>(handler), state, buttons, sticks);
+            NotePadHandler(handler, connected);
+            if (!s_padSource.Polled(reinterpret_cast<std::uintptr_t>(handler), connected)) return;
             s_padButtons.store(buttons);
             s_padSticks.store(sticks);
             s_padStateRead.store(state);

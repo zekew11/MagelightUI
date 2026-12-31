@@ -70,6 +70,27 @@ int main()
         Check(FromXInputMask(512) == Control::RightShoulder, "XInput mask 512 is the right shoulder");
     }
 
+    // pad_source: Old-Gen's two handlers a frame, one without a pad.
+    {
+        PadSource s;
+        bool pad = false, steady = true;
+        auto poll = [&](std::uintptr_t h, bool c) { if (s.Polled(h, c)) pad = c; };
+        poll(2, false);
+        Check(!pad, "no handler has a pad: not connected");
+        for (int i = 0; i < 200; ++i) { poll(1, true); steady = steady && pad; poll(2, false); steady = steady && pad; }
+        Check(steady, "the handler without a pad does not disconnect the other's");
+        poll(1, false);
+        Check(!pad, "the pad's own handler does");
+        poll(2, true); poll(1, false);
+        Check(pad, "a pad that comes back on the other handler is taken");
+        for (int i = 0; i < 100; ++i) poll(1, false);
+        Check(!pad, "a handler polled no more loses the pad");
+        poll(1, true); poll(2, true); poll(1, false);
+        Check(!pad, "two pads: the first one is read");
+        poll(2, true);
+        Check(pad, "and the second once the first is gone");
+    }
+
     // tuning_clamped: Magelight.json values outside the ranges come back inside them.
     {
         Tuning t;

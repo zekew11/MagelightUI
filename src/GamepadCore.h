@@ -658,4 +658,33 @@ namespace Magelight::Gamepad {
         return s;
     }
 
+    // Fallout 4 Old-Gen polls two gamepad handlers a frame, one with the pad and one without (2026-12-30): read as one,
+    // the pad connected and disconnected in every frame. The pad is the handler's that reported it, until that one
+    // reports it gone or is polled no more.
+    class PadSource
+    {
+    public:
+        // One handler's poll: true when its reading (connected or not) is the pad's.
+        bool Polled(std::uintptr_t handler, bool connected)
+        {
+            if (holder_ == handler) {
+                others_ = 0;
+                if (!connected) holder_ = 0;
+                return true;
+            }
+            if (holder_ && ++others_ > kGone) holder_ = 0;
+            if (!holder_ && connected) {
+                holder_ = handler;
+                others_ = 0;
+                return true;
+            }
+            return !holder_;   // nobody has the pad: not connected
+        }
+
+    private:
+        static constexpr int kGone = 60;   // polls of other handlers since the holder's last
+        std::uintptr_t holder_ = 0;
+        int others_ = 0;
+    };
+
 }  // namespace Magelight::Gamepad
