@@ -1,6 +1,6 @@
 # Handoff: Fallout 4 port, updated 2026-12-30
 
-## Phase 5, the gamepad: 1.12.5.4, built, not yet run with a pad (2026-12-30)
+## Phase 5, the gamepad: 1.12.5.4, run on AE, NG and OG next (2026-12-30)
 
 The user bought a controller. The shared layer (`GamepadCore.h`, the pad stage, `GamepadScript.h`) was already there;
 new is Fallout 4's half (docs/FO4_RESEARCH.md 0.3e):
@@ -13,10 +13,17 @@ new is Fallout 4's half (docs/FO4_RESEARCH.md 0.3e):
 Passed: the build, check_stage, cursorscale-, eventpool-, gamepad-, launcher-, pagecore- and gamepad-page-test (the
 last on the fiber and the page thread too). The other desktop tools were not re-run.
 
-Deployed to **AE only**, with test settings: MgPadTest added, `launcher.padChord` LB + Start, `gamepad.trace`. The
-settings before: `C:\b\mgl-logs\2026-12-30\backup-AE\Magelight.json`. NG and OG still have 1.12.5.3.
+Deployed to all three instances with test settings: MgPadTest added, `launcher.padChord` LB + Start, `gamepad.trace`.
+The settings before: `C:\b\mgl-logs\2026-12-30\backup-{AE,NG,OG}\Magelight.json`.
 
-The AE run (pad connected before the launch, Gamepad enabled in the game's settings):
+**AE run (16:32-16:37, an Xbox controller):** no error or fault. State read right (`button 0x10 in 0x110`); the chord,
+the list and the page at the main menu; two B closes with the controls held until B was up; the sticks alive after some
+1000 events taken out; a disconnect and reconnect with the page open. The user: the player stops as a page opens and
+walks after, the outline, scroll and pointer behave, B did nothing in the game (whether the pointer jumps after the
+mouse: asked again). Not covered: LT, RT, RB, X, Y, a button after the reconnect, many B closes. Log:
+`C:\b\mgl-logs\2026-12-30\Magelight-ae-1.12.5.4.log`.
+
+The run (pad connected before the launch, Gamepad enabled in the game's settings):
 1. Main menu, a minute's wait: LB + Start opens the mod list; d-pad and A pick "Gamepad test"; B closes it.
 2. In game: walk with the left stick, press F8 while walking, let go. The page has the pad; the player stops.
 3. On the page: d-pad and left stick move the yellow outline (hold one: it repeats); A clicks; the right stick
@@ -28,7 +35,7 @@ The AE run (pad connected before the launch, Gamepad enabled in the game's setti
 7. Pull the cable (or switch the pad off) with the page open, connect it again: it works again.
 
 In the log: `gamepad connected`, `gamepad state read (button ...)`, no `state read says` or `not the XInput one`
-warning. After it passes: the same on NG and OG, the settings back, then README (status), MANIFEST.md (the mod list's
+warning. After NG and OG pass: the settings back, then README (status), MANIFEST.md (the mod list's
 Fallout 4 note), CPP.md (the mod list line), CHANGELOG, PortingPlan.md, and the desktop tools before a release.
 
 ## Start here (2026-12-27)
@@ -219,7 +226,7 @@ spike found). The project rules are in `CLAUDE.md`.
 | 2 rendering | done 2026-12-05 |
 | 3 UI mode, menus and cursor | done 2026-12-06 (a script-opened menu over a page not testable by hand) |
 | 4 keyboard, text and IME | done 2026-12-06 (the Japanese IME not run: user skipped it) |
-| 5 gamepad | built 2026-12-30 (1.12.5.4), waits for its in-game run |
+| 5 gamepad | built 2026-12-30 (1.12.5.4), run on AE; NG and OG next |
 | 6 main-menu and loading-screen pages | done 2026-12-06 |
 | 7 Papyrus, manifest, sounds and messages | done 2026-12-06 |
 | D7 events to Papyrus | done 2026-12-06 (F4SE external events) |
