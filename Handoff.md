@@ -47,8 +47,12 @@ Log: `Magelight-og-1.12.5.6.log`. OG's settings are back and MgPadTest is gone f
 a reconnect, A and B after it; `Magelight-ng-1.12.5.6.log`), its settings back and MgPadTest gone. **AE's (17:30-17:33):
 passed** the same way (`Magelight-ae-1.12.5.6.log`), settings back, MgPadTest gone. All three instances have 1.12.5.6.
 
-**Phase 5 is done. 1.12.5.6 is ready to release and not released or pushed: only when the user asks** (RELEASING.md; the
-CHANGELOG's Not released line gets the date, the Nexus page loses its keyboard and mouse only line).
+**Phase 5 is done, and 1.12.5.6 is published** (2026-12-30, the user's go-ahead), the second alpha, on the user's fork:
+https://github.com/zekew11/MagelightUI/releases/tag/v1.12.5.6-fo4 (pre-release; the tag on `589bafe`, the packaged
+commit; runtime, Examples and DevTools zips, notes in `dist\release-notes-1.12.5.6.md`). It is a clean build of the
+source that was run; all three instances have it, their own settings kept, and it has not itself been started in game.
+Left, the user's: the Nexus page (the new runtime zip, and its keyboard and mouse only line goes). Keep the `-pdb` zip,
+never publish it.
 
 The run (pad connected before the launch, Gamepad enabled in the game's settings):
 1. Main menu, a minute's wait: LB + Start opens the mod list; d-pad and A pick "Gamepad test"; B closes it.
@@ -66,7 +70,7 @@ warning. The docs say controllers work (README, MANIFEST.md, CPP.md, CHANGELOG, 
 
 ## Start here (2026-12-27)
 
-**1.12.5.3, the first alpha, is published** on the user's fork: https://github.com/zekew11/MagelightUI/releases/tag/v1.12.5.3-fo4
+**1.12.5.6 is the newest release (above).** **1.12.5.3, the first alpha, is published** on the user's fork: https://github.com/zekew11/MagelightUI/releases/tag/v1.12.5.3-fo4
 (pre-release; tag on `894bad3`, the packaged commit). The packaged runtime zip is what all three MO2 instances run, with
 Magelight's own keys unbound (`toggleKey` and the test hotkeys 0, the user's choice).
 
@@ -83,7 +87,7 @@ Left, the user's:
 3. FO4Net is switched off in the NG instance since the exit-fault runs.
 
 Next work: whatever testers report; ENB, ReShade, upscalers and overlays (untested); the long soak (a New Game,
-hibernation); Phase 5, the gamepad (above). Small: README's "Building the host" still names
+hibernation). Small: README's "Building the host" still names
 Skyrim's CommonLib.
 
 A test run's rules, learnt today: wait a minute at the main menu before pressing a Magelight key (it shows 30 to 40 s
