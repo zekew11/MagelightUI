@@ -12308,10 +12308,17 @@ float4 ps_straight(VSOut i) : SV_Target {
         }
         if (out.pointer.dx != 0.0f || out.pointer.dy != 0.0f) {
             const int bw = s_backbufferW.load(), bh = s_backbufferH.load();
+            const float scale = bh / 1080.0f;
             if (float cx = 0, cy = 0; Game::CursorPosition(cx, cy) && bw > 0 && bh > 0) {
-                const float scale = bh / 1080.0f;
-                Game::SetCursorPosition(std::clamp(cx + out.pointer.dx * scale, 0.0f, static_cast<float>(bw - 1)),
-                                        std::clamp(cy + out.pointer.dy * scale, 0.0f, static_cast<float>(bh - 1)));
+                if (Game::CursorFollowsMouseUnderPage()) {
+                    Game::SetCursorPosition(std::clamp(cx + out.pointer.dx * scale, 0.0f, static_cast<float>(bw - 1)),
+                                            std::clamp(cy + out.pointer.dy * scale, 0.0f, static_cast<float>(bh - 1)));
+                } else {   // Fallout 4 (CursorScale::PadMove)
+                    static float s_restX = 0.0f, s_restY = 0.0f;   // GamepadSink only
+                    PackCursorPos();   // the drawn cursor, up to date before it moves
+                    CursorScale::PadMove(s_cursorTrack, s_restX, s_restY, out.pointer.dx * scale, out.pointer.dy * scale, bw, bh);
+                    Game::SetCursorPosition(static_cast<float>(s_cursorTrack.ownX), static_cast<float>(s_cursorTrack.ownY));
+                }
                 QueueInput(WM_MOUSEMOVE, 0, PackCursorPos());
             }
         }
@@ -13570,7 +13577,7 @@ float4 ps_straight(VSOut i) : SV_Target {
     {
         EnsureHostSettings();   // a plugin can ask from its own kDataLoaded, before Magelight's reads them
         if (Game::IsVR()) return s_listVrChord.load();
-        return s_listPadChord.load() != 0 && s_gamepadTuning.enabled && Game::HasGamepadLayer();   // Fallout 4: no pad layer yet
+        return s_listPadChord.load() != 0 && s_gamepadTuning.enabled && Game::HasGamepadLayer();
     }
 
     bool SetViewPrepaint(ViewId view, bool on)

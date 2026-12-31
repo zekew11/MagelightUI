@@ -206,6 +206,29 @@ int main()
         Check(t.ownX == 1810, "so a page whose menu stops the cursor from its first frame moves at the game's speed");
     }
 
+    // The pad's cursor on a game whose own is whole pixels and stands still under a page (Fallout 4). The host writes
+    // the game's cursor to the drawn one after each move, so the next Step sees it there.
+    {
+        CS::Tracker t;
+        Step(t, 500, 500, 0, 0);
+        Stall(t, 500, 500, 10, 0, CS::kStallEvents + 10);
+        const int mouse = t.ownX;
+        Check(t.integrating && mouse > 500, "the mouse took the cursor over");
+        float rx = 0, ry = 0;
+        CS::PadMove(t, rx, ry, 3.0f, -2.0f, kW, kH);
+        Check(t.ownX == mouse + 3 && t.ownY == 498, "the pad goes on from the drawn cursor, not the game's");
+        Step(t, t.ownX, t.ownY, 0, 0);
+        Check(t.ownX == mouse + 3 && t.ownY == 498 && t.integrating, "it stays there, and the mouse needs no new takeover");
+        Step(t, mouse + 3, 498, 5, 0);
+        Check(t.ownX == mouse + 8, "the mouse moves it on at once");
+        for (int i = 0; i < 100; ++i) CS::PadMove(t, rx, ry, 0.25f, -0.25f, kW, kH);
+        Check(t.ownX == mouse + 33 && t.ownY == 473, "a slow push moves as far right as up: no part of a pixel is lost");
+        for (int i = 0; i < 100; ++i) CS::PadMove(t, rx, ry, -0.25f, 0.25f, kW, kH);
+        Check(t.ownX == mouse + 8 && t.ownY == 498, "and as far back");
+        CS::PadMove(t, rx, ry, -99999.0f, 99999.0f, kW, kH);
+        Check(t.ownX == 0 && t.ownY == kH - 1, "never past the picture");
+    }
+
     std::printf("%s\n", g_fails ? "FAILED" : "ALL PASSED");
     return g_fails ? 1 : 0;
 }

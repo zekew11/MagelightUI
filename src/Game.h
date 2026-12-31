@@ -255,7 +255,7 @@ namespace Magelight::Game
     };
     PadState ReadGamepad();
 
-    /// The gamepad layer is ported to this game (false on Fallout 4 until Phase 5: QueryCapability("gamepad") is 0).
+    /// The gamepad layer can run on this game (false once its hook failed on Fallout 4: QueryCapability("gamepad") is 0).
     bool HasGamepadLayer() noexcept;
 
     /// One engine input event, engine-free. Buttons carry the engine's edge flags: down (pressed this event),

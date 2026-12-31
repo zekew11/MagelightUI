@@ -1,0 +1,18 @@
+{
+  "modId": "MgPadTest",
+  "name": "Magelight Gamepad Test",
+  "version": "1.0.0",
+  "minHost": "1.6.0",
+  "views": {
+    "pad": {
+      "path": "views/pad/index.html",
+      "layer": "panel",
+      "fullscreen": true,
+      "hotkey": "F8",
+      "launcher": { "title": "Gamepad test" },
+      "mainMenu": true,
+      "loadOnShow": true,
+      "gamepad": { "style": "navigation", "cursor": true }
+    }
+  }
+}

@@ -1,4 +1,35 @@
-# Handoff: Fallout 4 port, updated 2026-12-27
+# Handoff: Fallout 4 port, updated 2026-12-30
+
+## Phase 5, the gamepad: 1.12.5.4, built, not yet run with a pad (2026-12-30)
+
+The user bought a controller. The shared layer (`GamepadCore.h`, the pad stage, `GamepadScript.h`) was already there;
+new is Fallout 4's half (docs/FO4_RESEARCH.md 0.3e):
+- `GameFO4.cpp`: pad buttons and sticks translated; the pad's state read after `BSPCGamepadDeviceHandler::Poll`;
+  `HasGamepadLayer` true unless that hook fails. The list's pad chord and `QueryCapability("gamepad")` follow it.
+- `CursorScale::PadMove`: the pad's cursor starts from the drawn cursor and keeps the parts of a pixel (MenuCursor
+  holds whole pixels and stands still under a page).
+- `tools/gamepad-test/ingame/MgPadTest`: a test page, navigation style and cursor mode (F8, or the mod list).
+
+Passed: the build, check_stage, cursorscale-, eventpool-, gamepad-, launcher-, pagecore- and gamepad-page-test (the
+last on the fiber and the page thread too). The other desktop tools were not re-run.
+
+Deployed to **AE only**, with test settings: MgPadTest added, `launcher.padChord` LB + Start, `gamepad.trace`. The
+settings before: `C:\b\mgl-logs\2026-12-30\backup-AE\Magelight.json`. NG and OG still have 1.12.5.3.
+
+The AE run (pad connected before the launch, Gamepad enabled in the game's settings):
+1. Main menu, a minute's wait: LB + Start opens the mod list; d-pad and A pick "Gamepad test"; B closes it.
+2. In game: walk with the left stick, press F8 while walking, let go. The page has the pad; the player stops.
+3. On the page: d-pad and left stick move the yellow outline (hold one: it repeats); A clicks; the right stick
+   scrolls; A on the slider, then left / right, then A; LT, RT, LB, RB, X, Y each show in the log on the right.
+4. Click the right stick: cursor mode. Left stick moves the pointer, slowly too, each way; A clicks. Move the mouse,
+   then the stick: the pointer does not jump. Right stick click again to leave.
+5. B closes. Nothing happens in the game (no Pip-Boy, jump or shot). Then walk, look, shoot, Pip-Boy, Pause Menu.
+6. Steps 2 and 5 about ten times, once with a stick held while B closes. The sticks and buttons still work after.
+7. Pull the cable (or switch the pad off) with the page open, connect it again: it works again.
+
+In the log: `gamepad connected`, `gamepad state read (button ...)`, no `state read says` or `not the XInput one`
+warning. After it passes: the same on NG and OG, the settings back, then README (status), MANIFEST.md (the mod list's
+Fallout 4 note), CPP.md (the mod list line), CHANGELOG, PortingPlan.md, and the desktop tools before a release.
 
 ## Start here (2026-12-27)
 
@@ -19,7 +50,7 @@ Left, the user's:
 3. FO4Net is switched off in the NG instance since the exit-fault runs.
 
 Next work: whatever testers report; ENB, ReShade, upscalers and overlays (untested); the long soak (a New Game,
-hibernation); Phase 5, the gamepad, which needs a real XInput pad. Small: README's "Building the host" still names
+hibernation); Phase 5, the gamepad (above). Small: README's "Building the host" still names
 Skyrim's CommonLib.
 
 A test run's rules, learnt today: wait a minute at the main menu before pressing a Magelight key (it shows 30 to 40 s
@@ -188,7 +219,7 @@ spike found). The project rules are in `CLAUDE.md`.
 | 2 rendering | done 2026-12-05 |
 | 3 UI mode, menus and cursor | done 2026-12-06 (a script-opened menu over a page not testable by hand) |
 | 4 keyboard, text and IME | done 2026-12-06 (the Japanese IME not run: user skipped it) |
-| 5 gamepad | **deferred**: the user has no controller; spike 0.3 never ran one, and the pad stage sees every pad event, so it waits for a real XInput pad rather than being ported blind |
+| 5 gamepad | built 2026-12-30 (1.12.5.4), waits for its in-game run |
 | 6 main-menu and loading-screen pages | done 2026-12-06 |
 | 7 Papyrus, manifest, sounds and messages | done 2026-12-06 |
 | D7 events to Papyrus | done 2026-12-06 (F4SE external events) |

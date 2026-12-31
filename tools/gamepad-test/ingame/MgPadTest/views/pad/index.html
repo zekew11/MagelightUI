@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Gamepad test</title>
+<style>
+  html, body { margin: 0; height: 100%; font: 20px/1.4 sans-serif; color: #e8efe9; }
+  main { position: absolute; inset: 6vh 8vw; box-sizing: border-box; padding: 24px; background: #101813; border: 2px solid #4c7a5c;
+         display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto auto 1fr; gap: 20px; }
+  h1 { font-size: 26px; margin: 0; }
+  #state { text-align: right; }
+  #bad { color: #ffb0a0; }
+  #controls { display: flex; flex-wrap: wrap; gap: 12px; align-content: flex-start; grid-column: 1 / 3; }
+  button, input { font: inherit; color: inherit; background: #1d2b22; border: 2px solid #4c7a5c; padding: 10px 18px; }
+  button.on { background: #3f7a55; }
+  [data-ml-focused] { outline: 4px solid #ffd76a; outline-offset: 2px; }
+  #list, #log { overflow: auto; border: 2px solid #4c7a5c; padding: 10px; min-height: 0; }
+  #log { white-space: pre; font: 16px/1.35 monospace; }
+</style>
+</head>
+<body>
+<main id="root">
+  <h1>Gamepad test</h1>
+  <div id="state">no pad state yet</div>
+  <div id="controls">
+    <button id="a">One</button><button id="b">Two</button><button id="c">Three</button>
+    <button id="d">Four</button><button id="e">Five</button><button id="f">Six</button>
+    <input id="range" type="range" min="0" max="10" value="5">
+    <input id="text" type="text" placeholder="text field">
+    <button id="mode">Cursor mode</button>
+  </div>
+  <div id="list" tabindex="0"></div>
+  <div id="log"></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const lines = [];
+function log(text) {
+  lines.unshift(text);
+  lines.length = Math.min(lines.length, 60);
+  $('log').textContent = lines.join('\n');
+}
+for (let i = 1; i <= 60; ++i) $('list').append(Object.assign(document.createElement('div'), { textContent: 'Line ' + i }));
+for (const b of document.querySelectorAll('button')) b.addEventListener('click', () => { b.classList.toggle('on'); log('click ' + b.textContent); });
+$('range').addEventListener('input', e => log('range ' + e.target.value));
+
+const pad = window.magelight?.gamepad;
+if (!pad) {
+  $('state').innerHTML = '<span id="bad">window.magelight.gamepad is missing</span>';
+} else {
+  const show = s => {
+    $('state').textContent = `${s.active ? 'active' : 'inactive'}, ${s.connected ? 'connected' : 'no pad'}, ${s.device}, ${s.mode}`;
+    $('mode').textContent = s.mode === 'cursor' ? 'Navigation mode' : 'Cursor mode';
+  };
+  const summary = new Map();   // the sticks change every frame: one line each time they start and stop
+  pad.onStateChange(s => { show(s); log('state ' + $('state').textContent); });
+  pad.onAction(e => {
+    if (e.phase !== 'change') { log(`${e.phase} ${e.control} (${e.action})`); return false; }
+    const moving = !!(e.x || e.y);
+    if (summary.get(e.control) !== moving) {
+      summary.set(e.control, moving);
+      log(`${e.control} ${moving ? 'moved ' + e.x.toFixed(2) + ', ' + e.y.toFixed(2) : 'back to centre'}`);
+    }
+    return false;
+  });
+  $('mode').addEventListener('click', () => pad.setMode(pad.getState().mode === 'cursor' ? 'navigation' : 'cursor'));
+  pad.attachNavigation({ root: $('root'), initialFocus: 'a' });
+  show(pad.getState());
+}
+</script>
+</body>
+</html>

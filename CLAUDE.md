@@ -85,7 +85,7 @@ tools/input-test/           src/InputCore.h's key events on the flat and VR path
 tools/ime-test/             src/ImeCore.h's candidate-list parsing and '__ime' payload rules (ime_test), the Editor calls the native composition relies on (imeprobe); build.bat builds and runs both
 tools/ime-box-test/         the page core's IME candidate box in Ultralight's own WebKit: a reading the Editor composed, zoom, an iframe editor, device scale, the opt-outs (build.bat)
 tools/editor-test/          src/EditStateCore.h's text-focus rules on real EditableState reports, typed text as the host fires it, views/keyboard's layouts (build.bat)
-tools/gamepad-test/         src/GamepadCore.h's ledger, router, keys style and packet (build.bat)
+tools/gamepad-test/         src/GamepadCore.h's ledger, router, keys style and packet (build.bat); ingame/MgPadTest = a manifest mod, the navigation style and cursor mode in game (F8)
 tools/gamepad-page-test/    the gamepad helper in Ultralight's own WebKit: focus by geometry under zoom and device scale, scopes, editing, stale packets (build.bat)
 tools/fiber-gc-test/        the page fiber's gate (invariant 1): src/PageStackCore.h's VM lock in Magelight's frame model, must crash without it; --thread: pages on the page thread, which must pass without it (build.bat); FiberRun.h runs the other tools on the fiber (MG_PAGE_FIBER=1) or the page thread (MG_PAGE_THREAD=1)
 tools/stack-test/           MgStackTest (the in-game stack tests, package.ps1 zips it) and stack_probe (pages on the game's stack, with the host's JavaScript zones)
@@ -249,7 +249,7 @@ build.ps1                   build → C:\b\mgl (or MG_BUILD_DIR), stage → <tha
    copied vtables over the generated ActionScript 3 movie (`interface/fo4/magelightfocus.swf`); their RTTI reads
    `IMenu`, so the menu stack is matched by the `menuName` field (+0x50), never by class. The game's cursor is
    hidden in CursorMenu's AdvanceMovie (245579 slot 4, `menuCanBeVisible`). The cursor pin (`InstallCursorPin`) is
-   a stub: a menu a script opens over a page is untested. `EndControlsHold` waits for the gamepad port (Phase 5).
+   a stub: a menu a script opens over a page is untested. `EndControlsHold` holds for the pad as on Skyrim.
 8. **es2022 bundles** (the SDK's WebKit 615); `crossorigin` stripped; `base: './'`.
 9. **Blank pages must name themselves**: console listener + `OnFailLoading` → log + event.
    Console errors and warnings reach the log by default, gated only by the player's
@@ -403,7 +403,11 @@ a PR that touches `src/`, `api/`, `gpu/`, `build.ps1` or the SDK.
     only zeroed is still acted on (the Pause Menu opened), stays in the queue's list (never unlinked), and gets its
     type back at the first batch without it (`src/EventPoolCore.h`): the game's 30 button events are a fixed pool whose
     type only its constructor writes, so each one left typed kNone or unlinked was lost for good, and after about 30
-    closed pages no key or mouse button reached the game (2026-12-22). `tools/eventpool-test` models it.
+    closed pages no key or mouse button reached the game (2026-12-22). `tools/eventpool-test` models it. The sticks'
+    events have a pool of 6 that works the same way. The pad (1.12.5.4) goes through the same pad stage; its state is
+    read right after `BSPCGamepadDeviceHandler::Poll` (503682 slot 1), on the polling thread, because that Poll frees
+    the device on a reconnect: never keep a pointer to it. MenuCursor holds whole pixels and stands still under a
+    page, so the pad's cursor moves the drawn cursor (`CursorScale::PadMove`), never from MenuCursor's place.
 18. **The world freeze lives and dies with the pause.** `kFreezeFrameBackground`
     on `MagelightFocus` is set only while that menu carries `kPausesGame` and
     the game is paused, and is cleared BEFORE `kPausesGame` on every unpause
@@ -759,5 +763,4 @@ a PR that touches `src/`, `api/`, `gpu/`, `build.ps1` or the SDK.
     keeps the chord's button from the game from that press to its release. Over the main menu the list is a
     main-menu page and shows only views that are (`LauncherCore.h` `ListedHere`), since nothing else opens there.
     `tools/launcher-test` checks the rules. **Fallout 4:** a script row's `open` is the external event
-    `Magelight_LauncherOpen` (`MagelightPapyrusFO4.cpp`), and no pad chord (`ListChordUsable` asks
-    `Game::HasGamepadLayer`).
+    `Magelight_LauncherOpen` (`MagelightPapyrusFO4.cpp`); the pad chord needs the pad's hook (`Game::HasGamepadLayer`).

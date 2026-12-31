@@ -75,6 +75,11 @@ namespace Magelight::Gamepad {
     {
         return id >= 266 && id <= 281 ? static_cast<Control>(id - 265) : Control::None;
     }
+    // The way back, for an engine that names pad buttons by XInput mask (Fallout 4). 0: no control we name.
+    inline constexpr std::uint32_t ToSkseKeycode(Control c)
+    {
+        return c >= Control::DpadUp && c <= Control::RightTrigger ? static_cast<std::uint32_t>(c) + 265 : 0;
+    }
     // XInput button masks, and the engine's trigger ids 9 and 10, in Control order.
     inline constexpr Control FromXInputMask(std::uint32_t id)
     {

@@ -7,6 +7,7 @@
 // for good, and with all 30 lost no key or mouse button reaches the game again (the 2026-12-22 run, after some 30
 // closed pages). An event is therefore marked, never unlinked, and gets its type back at the first batch that no
 // longer holds it.
+// The sticks' events have a pool of their own, of 6 (adder 2268427), which works the same way.
 // Raw addresses, no engine headers; the caller guards the reads (SEH). One input dispatch at a time.
 
 #include <cstddef>

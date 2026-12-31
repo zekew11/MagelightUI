@@ -123,4 +123,22 @@ namespace Magelight::CursorScale {
         return edge;
     }
 
+    // The pad moves the drawn cursor by (dx, dy) pixels. For a game whose own cursor holds whole pixels and does not
+    // follow the mouse under a page (Fallout 4): the move starts from the drawn cursor, not the game's, which a mouse
+    // takeover left behind, and the part of a pixel left over waits in (restX, restY), or a slow push right would never
+    // move and one left would run. The caller puts the game's cursor at (ownX, ownY) after, so a takeover stands.
+    inline void PadMove(Tracker& t, float& restX, float& restY, float dx, float dy, int width, int height)
+    {
+        const auto axis = [](int& own, float& rest, float d, int size) {
+            rest += d;
+            const int whole = static_cast<int>(rest);
+            rest -= static_cast<float>(whole);
+            own = std::clamp(own + whole, 0, std::max(0, size - 1));
+        };
+        axis(t.ownX, restX, dx, width);
+        axis(t.ownY, restY, dy, height);
+        t.lastX = t.ownX;
+        t.lastY = t.ownY;
+    }
+
 }  // namespace Magelight::CursorScale

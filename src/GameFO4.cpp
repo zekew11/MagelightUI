@@ -1,6 +1,6 @@
 // The game seam over CommonLibF4 (src/Game.h, docs/FO4_SEAM.md): Fallout 4 Anniversary 1.11.240, Next-Gen 1.10.984
-// and Old-Gen 1.10.163, flat (PortingPlan.md D1; VR is D3). Every area of the seam is real but the gamepad (Phase 5:
-// ReadGamepad gives no pad, HasGamepadLayer is false) and the cursor pin; the stubs left are the per-game no-ops.
+// and Old-Gen 1.10.163, flat (PortingPlan.md D1; VR is D3). Every area of the seam is real but the cursor pin; the stubs left are the
+// per-game no-ops.
 //
 // Rules: every engine address the host uses is a RuntimeId below, with its AE, NG and OG ids (a vtable has one id on
 // all three) and where it came from (the address library, our disassembly, the ng-ids / og-ids spikes, an MIT
@@ -11,6 +11,7 @@
 
 #include "EventPoolCore.h"
 #include "Game.h"
+#include "GamepadCore.h"
 #include "MagelightGameTask.h"
 #include "PathTextCore.h"
 
@@ -1648,7 +1649,7 @@ namespace Magelight::Game
     }
 
 
-    // ── Input (Phase 3: the receivers' hooks and MenuCursor; the keyboard mute; the pad is Phase 5) ──────
+    // ── Input (Phase 3: the receivers' hooks and MenuCursor; the keyboard mute; the pad, Phase 5) ──────
     //
     // Fallout 4 has no event source on the device manager (0.3): each frame it hands one InputEvent queue to each
     // receiver's PerformInputProcessing (vtable slot 0), in the order MenuControls > UI > PlayerControls >
@@ -1665,11 +1666,14 @@ namespace Magelight::Game
 
         // InputEvent (alandtse's layout, read in 0.3): device +0x08, type +0x10, next +0x18. IDEvent: user event name
         // +0x28 (BSFixedString), idCode +0x30. ButtonEvent: value +0x38, heldDownSecs +0x3C. MouseMoveEvent: dx +0x38,
-        // dy +0x3C. A key's idCode is the Windows virtual key (0.3), not a DirectInput scancode as on Skyrim.
+        // dy +0x3C. ThumbstickEvent: x +0x38, y +0x3C (floats), its idCode the stick. A key's idCode is the Windows
+        // virtual key (0.3), not a DirectInput scancode as on Skyrim; a pad button's is its XInput mask, a trigger's 9
+        // or 10 (0.3e).
         constexpr std::size_t kEvDevice = 0x08, kEvType = 0x10, kEvNext = 0x18, kEvUserEvent = 0x28, kEvId = 0x30,
                               kEvValue = 0x38, kEvHeld = 0x3C;
-        constexpr std::uint32_t kEvButton = 0, kEvMouseMove = 1;
-        constexpr std::uint32_t kDevKeyboard = 0, kDevMouse = 1;
+        constexpr std::uint32_t kEvButton = 0, kEvMouseMove = 1, kEvThumbstick = 4;
+        constexpr std::uint32_t kDevKeyboard = 0, kDevMouse = 1, kDevGamepad = 2;
+        constexpr std::uint32_t kLeftStickId = 0xB, kRightStickId = 0xC;
         constexpr int kMaxEvents = 256;   // a longer chain is a wrong read, not a frame's input
 
         using Perform_t = void (*)(void* receiver, void* head);
@@ -1737,7 +1741,7 @@ namespace Magelight::Game
                 out.device = *reinterpret_cast<const std::uint32_t*>(ev + kEvDevice);
                 out.type = *reinterpret_cast<const std::uint32_t*>(ev + kEvType);
                 out.next = *reinterpret_cast<const std::uintptr_t*>(ev + kEvNext);
-                if (out.type == kEvButton) {
+                if (out.type == kEvButton || out.type == kEvThumbstick) {   // a stick: x and y
                     out.id = *reinterpret_cast<const std::uint32_t*>(ev + kEvId);
                     out.value = *reinterpret_cast<const float*>(ev + kEvValue);
                     out.held = *reinterpret_cast<const float*>(ev + kEvHeld);
@@ -1772,8 +1776,15 @@ namespace Magelight::Game
                 } else if (r.device == kDevMouse) {
                     out.kind = InputEvent::Kind::kMouseButton;
                     out.code = static_cast<std::uint32_t>(MouseButtonOf(r.id));
+                } else if (r.device == kDevGamepad) {
+                    out.kind = InputEvent::Kind::kPadButton;
+                    out.code = Gamepad::ToSkseKeycode(Gamepad::FromXInputMask(r.id));
                 }
-                // The pad (device 2) is Phase 5: its buttons pass as kOther until its codes are mapped and run in game.
+            } else if (r.type == kEvThumbstick && r.device == kDevGamepad && (r.id == kLeftStickId || r.id == kRightStickId)) {
+                out.kind = InputEvent::Kind::kPadStick;
+                out.x = r.value;
+                out.y = r.held;
+                out.leftStick = r.id == kLeftStickId;
             } else if (r.type == kEvMouseMove) {
                 out.kind = InputEvent::Kind::kMouseMove;
                 out.dx = r.dx;
@@ -1800,7 +1811,7 @@ namespace Magelight::Game
         {
             __try {
                 s_lentEvents.Take(ev);
-                if (type == kEvButton) {
+                if (type == kEvButton || type == kEvThumbstick) {
                     *reinterpret_cast<float*>(ev + kEvValue) = 0.0f;
                     *reinterpret_cast<float*>(ev + kEvHeld) = 0.0f;
                 } else if (type == kEvMouseMove) {
@@ -1831,6 +1842,86 @@ namespace Magelight::Game
         }
 
         ULONGLONG UnmutedAt() noexcept;
+
+        // The pad (0.3e). The device manager polls a BSPCGamepadDeviceHandler, whose vtable has one id on all three
+        // runtimes; it owns the pad's device (a BSPCGamepadDevice), which it makes on a connect and frees on the next
+        // one. So the state is read right after its Poll, on the thread that polls, and never through a pointer kept.
+        constexpr std::uint64_t kVtPadHandlerId = 503682, kVtPadDeviceId = 1194768;
+        constexpr std::size_t kPadUserIndex = 0x0C, kPadConnected = 0xAC;   // both classes: IsConnected (slot 3) reads them
+        constexpr std::size_t kPadPeer = 0xB0;          // the handler's device, and the device's handler
+        constexpr std::size_t kPadXInput = 0xE4;        // BSPCGamepadDevice: XINPUT_GAMEPAD of the state last read
+        using PadPoll_t = void (*)(void* handler, float dt);
+        PadPoll_t s_origPadPoll = nullptr;
+        std::uintptr_t s_padDeviceVtable = 0;           // set before the hook goes live
+        std::atomic<bool> s_padHookFailed{ false };
+        std::atomic<bool> s_padConnected{ false }, s_padStateRead{ false };
+        std::atomic<std::uint32_t> s_padButtons{ 0 };   // buttons, then the two triggers
+        std::atomic<std::uint64_t> s_padSticks{ 0 };    // lx, ly, rx, ry
+
+        // Connected as the game's own IsConnected says; `state` when the device is the kind whose layout is known.
+        bool ReadPad(std::uintptr_t handler, bool& state, std::uint32_t& buttons, std::uint64_t& sticks) noexcept
+        {
+            state = false;
+            __try {
+                if (!*reinterpret_cast<const std::uint8_t*>(handler + kPadConnected) ||
+                    *reinterpret_cast<const std::int32_t*>(handler + kPadUserIndex) == -1)
+                    return false;
+                const auto device = *reinterpret_cast<const std::uintptr_t*>(handler + kPadPeer);
+                if (!device) return false;
+                if (*reinterpret_cast<const std::uintptr_t*>(device) == s_padDeviceVtable &&
+                    *reinterpret_cast<const std::uintptr_t*>(device + kPadPeer) == handler) {
+                    buttons = *reinterpret_cast<const std::uint32_t*>(device + kPadXInput);
+                    sticks = *reinterpret_cast<const std::uint64_t*>(device + kPadXInput + 4);
+                    state = true;
+                }
+                return true;
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                state = false;
+                return false;
+            }
+        }
+
+        void Hook_PadPoll(void* handler, float dt)
+        {
+            s_origPadPoll(handler, dt);
+            bool state = false;
+            std::uint32_t buttons = 0;
+            std::uint64_t sticks = 0;
+            const bool connected = ReadPad(reinterpret_cast<std::uintptr_t>(handler), state, buttons, sticks);
+            s_padButtons.store(buttons);
+            s_padSticks.store(sticks);
+            s_padStateRead.store(state);
+            if (s_padConnected.exchange(connected) == connected) return;
+            try {
+                if (!connected) MgLog::info("Magelight: gamepad disconnected");
+                else if (state) MgLog::info("Magelight: gamepad connected");
+                else MgLog::warn("Magelight: gamepad connected, but its device is not the XInput one: a button held as a "
+                                 "page opens is not known to be held");
+            } catch (...) {}
+        }
+
+        // Once a session: the first pad button's press must be in the state read, or the layout is wrong on this
+        // runtime (read from AE's code; NG and OG are encrypted on disk).
+        void CheckPadState(const RawEvent& r)
+        {
+            static bool s_checked = false;   // the input dispatch, one at a time
+            if (s_checked || r.type != kEvButton || r.device != kDevGamepad || r.value == 0.0f || r.held != 0.0f ||
+                Gamepad::FromXInputMask(r.id) == Gamepad::Control::None || r.id == 9 || r.id == 10 || !s_padStateRead.load())
+                return;
+            s_checked = true;
+            const std::uint32_t buttons = s_padButtons.load() & 0xFFFF;
+            if (buttons & r.id) MgLog::info("Magelight: gamepad state read (button 0x{:X} in 0x{:X})", r.id, buttons);
+            else MgLog::warn("Magelight: gamepad button 0x{:X} pressed, but the state read says 0x{:X}", r.id, buttons);
+        }
+
+        void InstallPadPoll()
+        {
+            s_padDeviceVtable = Resolve("BSPCGamepadDevice vtable", kVtPadDeviceId);
+            const std::uintptr_t vt = Resolve("BSPCGamepadDeviceHandler vtable", kVtPadHandlerId);
+            if (s_padDeviceVtable && vt && HookSlot(vt, 1, reinterpret_cast<void*>(&Hook_PadPoll), s_origPadPoll)) return;
+            s_padHookFailed.store(true);
+            MgLog::error("Magelight: Fallout 4 seam: the gamepad's poll could not be hooked - no gamepad on pages");
+        }
 
         // The closing key (2026-12-05): a tap that ended before the device's Poll resumed was still emitted then, as a
         // press and a release ('Pause', the Pause Menu), so the "only the net change" of 0.3b does not always hold. A
@@ -1872,6 +1963,7 @@ namespace Magelight::Game
                     RawEvent r;
                     if (!ReadEvent(ev, r)) break;
                     if (!padStage && PressSeenBefore(ev, r)) { ev = r.next; continue; }
+                    if (padStage) CheckPadState(r);
                     const bool swallow = padStage && SwallowAfterUnmute(r);
                     if (swallow || (hostBatch && GameHost::OnInputEvent(stage, Translate(r))))
                         DropEvent(ev, r.type);
@@ -1930,8 +2022,23 @@ namespace Magelight::Game
 
     int CursorShowCount() { return INT_MIN; }
     bool MouseIsBackground() { return false; }
-    PadState ReadGamepad() { return {}; }
-    bool HasGamepadLayer() noexcept { return false; }   // Phase 5: needs a real XInput pad to port against
+    PadState ReadGamepad()
+    {
+        PadState s;
+        s.connected = s_padConnected.load();
+        if (!s.connected) return s;
+        const std::uint32_t b = s_padButtons.load();
+        const std::uint64_t t = s_padSticks.load();
+        s.buttons = static_cast<std::uint16_t>(b);
+        s.leftTrigger = static_cast<std::uint8_t>(b >> 16);
+        s.rightTrigger = static_cast<std::uint8_t>(b >> 24);
+        s.lx = static_cast<std::int16_t>(t);
+        s.ly = static_cast<std::int16_t>(t >> 16);
+        s.rx = static_cast<std::int16_t>(t >> 32);
+        s.ry = static_cast<std::int16_t>(t >> 48);
+        return s;
+    }
+    bool HasGamepadLayer() noexcept { return !s_padHookFailed.load(); }
     int FocusMenuDepth() noexcept { return kFo4FocusDepth; }
 
     bool InstallInput()
@@ -1972,8 +2079,9 @@ namespace Magelight::Game
             return false;
         }
         s_installed = true;
+        InstallPadPoll();
         MgLog::info("Magelight: input - the pad stage runs before MenuControls, the main stage after PlayerControls, "
-                    "or after MenuControls while no world exists (the pad: Phase 5)");
+                    "or after MenuControls while no world exists");
         return true;
     }
 

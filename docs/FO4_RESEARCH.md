@@ -366,6 +366,27 @@ front +0x1480, back +0x1488, count +0x1490, under a lock at +0x1478.
   pool would drop some of several buttons in one frame first.
 - Read on AE only: the NG and OG executables are encrypted on disk. Giving the type back is right whatever they do.
 
+### 0.3e The gamepad (read from AE 1.11.240's code, 2026-12-30)
+
+Read, not yet run with a pad. The vtable ids below resolve on all three runtimes.
+- **The device manager polls a `BSPCGamepadDeviceHandler`** (vtable 503682, Poll slot 1), pad or no pad. It holds the
+  pad's index at +0x0C (-1: none), connected at +0xAC (`IsConnected`, slot 3, reads both) and the device at +0xB0. With
+  no pad its Poll looks for one (slot 14), frees the old device and makes a `BSPCGamepadDevice` (vtable 1194768, 0x108
+  bytes, +0xB0 back to the handler). That is why 0.3 never saw `BSPCGamepadDevice::Poll`.
+- **`BSPCGamepadDevice`** keeps XInput's state at +0xE0 (`XINPUT_GAMEPAD` at +0xE4; the state before it at +0xB8). A
+  failed `XInputGetState` clears it and looks for a pad again.
+- **Events:** device 2. A button is a ButtonEvent every frame while down and one at the release, its id the XInput
+  mask; the triggers are ids 9 and 10 with their level as value (past 0.05). A stick is a ThumbstickEvent (type 4), id
+  0xB left and 0xC right, x +0x38 and y +0x3C, past the game's own dead zone (0.25), every frame off centre and once at
+  the centre.
+- **The stick events' pool holds 6** (queue +0x1178, 0x48 bytes each; adder 2268427) and never writes the type, as the
+  buttons' (0.3d). A page holding a stick takes one or two a frame, so without the give-back no stick would work after
+  a few frames (`tools/eventpool-test`).
+- **OG also has a `BSPCOrbisGamepadDevice`** (vtable 1540322, a DualShock 4 read natively): its state's place is not
+  known, so Magelight reads none from it; its events should pass as any pad's.
+- NG and OG are encrypted on disk, so the offsets are checked in game: the device must point back at its handler, and
+  the first button pressed must be in the state read (`gamepad state read` in the log, a warning if not).
+
 ### Menu flags seen (Phase 3 run, 2026-12-06)
 
 Each menu's flags (`IMenu +0x58`) and depth (`+0x64`) the first time it opened: HUDMenu 0x80C840 d5, ButtonBarMenu

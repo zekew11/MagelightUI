@@ -63,6 +63,9 @@ int main()
         Check(FromSkseKeycode(266) == Control::DpadUp, "SKSE keycode 266 is the d-pad up");
         Check(FromSkseKeycode(281) == Control::RightTrigger, "SKSE keycode 281 is the right trigger");
         Check(FromSkseKeycode(265) == Control::None, "SKSE keycode 265 is no pad control");
+        bool back = ToSkseKeycode(Control::None) == 0 && ToSkseKeycode(Control::LeftStick) == 0;
+        for (std::uint32_t id = 266; id <= 281; ++id) back = back && ToSkseKeycode(FromSkseKeycode(id)) == id;
+        Check(back, "ToSkseKeycode gives each keycode back, and 0 for what has none");
         Check(FromXInputMask(4096) == Control::South, "XInput mask 4096 is south (A)");
         Check(FromXInputMask(512) == Control::RightShoulder, "XInput mask 512 is the right shoulder");
     }

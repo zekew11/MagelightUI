@@ -19,8 +19,8 @@ namespace
         if (!ok) ++g_fails;
     }
 
-    constexpr int kPool = 30;
-    constexpr std::uint32_t kButton = 0, kFree = 0xFFFFFFFF;
+    constexpr int kPool = 30, kStickPool = 6;
+    constexpr std::uint32_t kButton = 0, kStick = 4, kFree = 0xFFFFFFFF;
 
     struct Event   // 0x40 bytes, the game's layout
     {
@@ -40,23 +40,25 @@ namespace
     struct Queue
     {
         Event pool[kPool]{};
+        int slots = kPool;              // the sticks' pool is this one with 6 slots and its own type (adder 2268427)
+        std::uint32_t kind = kButton;
         Event* front = nullptr;
         Event* back = nullptr;
         std::uint32_t count = 0;
         std::uint32_t read = 0;   // the dispatcher's place
 
-        Queue()
+        explicit Queue(int n = kPool, std::uint32_t type = kButton) : slots(n), kind(type)
         {
-            for (auto& e : pool) e.time = kFree;   // the type is 0, the button's, from here on
+            for (auto& e : pool) { e.time = kFree; e.type = type; }   // the only write of the type
         }
 
         void Add(std::uint32_t id, float value, float held)
         {
             Event* e = &pool[0];
-            for (int i = 1; e->time != kFree && i < kPool; ++i) e = &pool[i];
+            for (int i = 1; e->time != kFree && i < slots; ++i) e = &pool[i];
             if (e->time != kFree) {   // e is the last slot now, which the game goes on with when nothing is found
                 Event *found = front, *prev = nullptr;
-                while (found && (found->type != kButton || found->time == kFree)) { prev = found; found = found->next; }
+                while (found && (found->type != kind || found->time == kFree)) { prev = found; found = found->next; }
                 if (found) {
                     if (prev) prev->next = found->next;
                     if (found == front) front = found->next;
@@ -104,7 +106,7 @@ namespace
                 Event* prev = nullptr;
                 for (Event *e = head, *next; e; e = next) {
                     next = e->next;
-                    if (e->type == kButton && e->id == swallow) {
+                    if (e->type == q.kind && e->id == swallow) {
                         if (how == How::Ledger) ledger.Take(At(e));
                         else {
                             e->type = P::kNone;
@@ -113,7 +115,7 @@ namespace
                     }
                     prev = e;
                 }
-                for (Event* e = head; e; e = e->next) acted += e->type == kButton;
+                for (Event* e = head; e; e = e->next) acted += e->type == q.kind;
             }
             return acted;
         }
@@ -121,12 +123,27 @@ namespace
         int LiveSlots() const
         {
             int n = 0;
-            for (const auto& e : q.pool) n += e.type == kButton;
+            for (int i = 0; i < q.slots; ++i) n += q.pool[i].type == q.kind;
             return n;
         }
     };
 
     constexpr std::uint32_t kEscape = 0x1B, kW = 0x57, kShift = 0x10;
+
+    // A page takes the left stick for some frames and closes: does a stick reach the game after?
+    bool StickWorksAfter(How how, int frames)
+    {
+        constexpr std::uint32_t kLeft = 0xB, kRight = 0xC;
+        Game g;
+        g.q = Queue(kStickPool, kStick);
+        g.how = how;
+        for (int i = 0; i < frames; ++i) {
+            g.q.Add(kLeft, 0.5f, 0.5f);
+            if (g.Frame(kLeft) != 0) return false;
+        }
+        g.q.Add(kRight, 0.5f, 0.5f);
+        return g.Frame(kLeft) == 1;
+    }
 
     // Pages closed until W alone no longer reaches the game: the close's own key comes out as a press, then a release.
     int ClosesUntilDead(How how, int most)
@@ -155,6 +172,9 @@ int main()
     std::printf("      control: unlinked, W is dead after %d closes\n", unlinked);
     Check(unlinked > 0 && unlinked <= kPool, "control: unlinked events break the queue");
     Check(ClosesUntilDead(How::Ledger, 10000) == 0, "10000 closes: W still reaches the game");
+
+    Check(!StickWorksAfter(How::NoneForGood, kStickPool), "control: 6 frames of a stick typed none for good and no stick works");
+    Check(StickWorksAfter(How::Ledger, 10000), "a page holding a stick for 10000 frames: the sticks work after");
 
     {
         Game g;

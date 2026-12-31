@@ -27,8 +27,7 @@ reference: its shape, the per-runtime addresses, and how the host was moved behi
   `MagelightPapyrus.cpp`, `MagelightSound.cpp`): natives are engine-typed by nature. Fallout 4 binds them with
   `BindNativeMethod` (0.7) and delivers host events as F4SE external events (D7). The plugin entry is per-game too
   (`MainFO4.cpp`, Skyrim's `main.cpp`).
-- **What is not real on Fallout 4 yet:** the gamepad (`ReadGamepad` gives no pad, `HasGamepadLayer` is false;
-  Phase 5) and the cursor pin (`InstallCursorPin`). The other stubs in `GameFO4.cpp` are Skyrim-only features
+- **What is not real on Fallout 4 yet:** the cursor pin (`InstallCursorPin`). The other stubs in `GameFO4.cpp` are Skyrim-only features
   (the cursor draw skip, the free-camera copy) that have no Fallout 4 counterpart.
 
 ## Addresses on the three runtimes
@@ -63,7 +62,9 @@ the Anniversary address library's own where an address moved, else NG's (one num
 | MenuCursor slot | 4803837 / 2696546 | 695696 | RTTI; position +0x24 / +0x28 |
 
 Vtables, one id on all three: IMenu 1345832 (19 slots), IMenu input 986550, CursorMenu 245579 (slot 4 hooked),
-MenuControls 897854 and PlayerControls 1410640 (slot 0 hooked), BSPCKeyboardDevice 553595 (slot 1, Poll), the
+MenuControls 897854 and PlayerControls 1410640 (slot 0 hooked), BSPCKeyboardDevice 553595 (slot 1, Poll),
+BSPCGamepadDeviceHandler 503682 (slot 1, Poll: the pad is read right after it), BSPCGamepadDevice 1194768 (compared
+only, `docs/FO4_RESEARCH.md` 0.3e), the
 Papyrus VM 614600 (slot 0x2E checked). Six functions have an OG prologue of their own: ShowHUDMessage,
 RegisterMenu, AddMessage, LoadMovie and the BSFixedString constructor and destructor.
 
@@ -71,7 +72,7 @@ RegisterMenu, AddMessage, LoadMovie and the BSFixedString constructor and destru
 
 Each step left the Skyrim build compiling (and its behaviour unchanged); `tools/engine_uses.py` shows what is
 left. The last column is what Phase 1 planned for `GameFO4.cpp` (Phase 0 findings, `docs/FO4_RESEARCH.md`); every
-"stub" there has since been made real (Phases 2-8) but the gamepad, see above.
+"stub" there has since been made real but the cursor pin.
 
 | # | Area | Host sites (Magelight.cpp unless named) | Seam (`Game::` / `GameHost::`) | Fallout 4 (Phase 1) |
 |---|---|---|---|---|
